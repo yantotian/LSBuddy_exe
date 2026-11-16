@@ -1,0 +1,51 @@
+name: lexstudious
+
+services:
+  lexstudious:
+    build: .
+    image: lexstudious:latest
+    container_name: lexstudious
+    restart: unless-stopped
+    # Private by default: reachable only from this host's loopback.
+    # Put nginx/Caddy in front for network access (see deploy/).
+    ports:
+      - "127.0.0.1:7777:7777"
+    environment:
+      NODE_ENV: production
+      PORT: 7777
+      # HOST is the in-container bind address (must be 0.0.0.0 for port forwarding);
+      # external exposure is controlled by the 127.0.0.1 bind above.
+      HOST: "0.0.0.0"
+      JWT_SECRET: "${JWT_SECRET:-}"
+      PUBLIC_SERVER_ORIGIN: "${PUBLIC_SERVER_ORIGIN:-http://localhost:7777}"
+      TRUST_PROXY: "${TRUST_PROXY:-false}"
+      TMPDIR: /tmp
+      PUID: "${PUID:-}"
+      PGID: "${PGID:-}"
+      JURIS_API_BASE_URL: "https://juris.ph/api/v1"
+      JURIS_QDRANT_BASE_URL: "https://juris.ph/api/qdrant"
+    volumes:
+      # SQLite DB, uploaded files, auto-generated JWT secret
+      - lexstudious-data:/app/server/data
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:'+(process.env.PORT||7777)+'/api/health').then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+    cap_drop: [ALL]
+    cap_add: [CHOWN, DAC_OVERRIDE, SETUID, SETGID]
+    security_opt:
+      - no-new-privileges:true
+    read_only: true
+    tmpfs:
+      - /tmp
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+volumes:
+  lexstudious-data:
+    driver: local

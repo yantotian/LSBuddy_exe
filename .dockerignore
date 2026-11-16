@@ -1,0 +1,13 @@
+﻿# Keep the build context lean; node_modules/dist are rebuilt inside the image
+node_modules
+dist
+server/data
+server/.env
+.git
+.github
+docs
+public/.DS_Store
+*.log
+*.md
+Dockerfile
+docker-compose.yml

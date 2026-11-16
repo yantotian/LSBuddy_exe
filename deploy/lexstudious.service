@@ -1,0 +1,29 @@
+[Unit]
+Description=LexStudious backend (Express + SQLite)
+After=network.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=lexstudious
+Group=lexstudious
+WorkingDirectory=/opt/lexstudious/app
+Environment=NODE_ENV=production
+Environment=PORT=7777
+EnvironmentFile=-/opt/lexstudious/app/server/.env
+ExecStartPre=/usr/bin/mkdir -p /opt/lexstudious/app/server/data
+ExecStart=/usr/bin/node server/index.js
+Restart=on-failure
+RestartSec=5
+StandardOutput=journal
+StandardError=journal
+
+# Hardening (safe for an unprivileged Node socket + local files)
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=full
+ReadWritePaths=/opt/lexstudious
+ProtectHome=true
+
+[Install]
+WantedBy=multi-user.target

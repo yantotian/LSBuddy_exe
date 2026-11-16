@@ -1,0 +1,8 @@
+lexstudious.example.com {
+    encode gzip
+    reverse_proxy 127.0.0.1:7777
+    log {
+        output file /var/log/caddy/lexstudious.log
+        format json
+    }
+}

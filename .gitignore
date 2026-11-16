@@ -1,0 +1,16 @@
+node_modules
+dist
+coverage
+*.log
+.ruff_cache
+.impeccable
+server/data/*
+!server/data/.gitkeep
+server/.env
+.env
+
+# Build artifacts / generated
+release/
+sea/
+sea-config.json
+Case Digest.pdf

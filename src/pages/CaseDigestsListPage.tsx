@@ -1,0 +1,643 @@
+import { useState, useEffect, useRef } from 'react';
+import { useNavigate, useSearchParams } from 'react-router-dom';
+import { useAuth } from '@/contexts/AuthContext';
+import { supabase } from '@/db/client';
+import type { CaseDigest, Subject } from '@/types/database';
+import { Card, CardContent, CardDescription, CardHeader, CardTitle, CardFooter } from '@/components/ui/card';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { Badge } from '@/components/ui/badge';
+import { EmptyState } from '@/components/common/EmptyState';
+import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from '@/components/ui/alert-dialog';
+import { toast } from 'sonner';
+import {
+  Plus,
+  Search,
+  Star,
+  Copy,
+  Trash2,
+  Edit2,
+  Tag,
+  X,
+  Presentation,
+  Upload,
+  Loader2,
+} from 'lucide-react';
+import { BarReviewDeckModal } from '@/components/digest/BarReviewDeckModal';
+
+export default function CaseDigestsListPage() {
+  const { user } = useAuth();
+  const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
+
+  const [digests, setDigests] = useState<CaseDigest[]>([]);
+  const [subjects, setSubjects] = useState<Subject[]>([]);
+  const [loading, setLoading] = useState(true);
+
+  // Filters
+  const [searchQuery, setSearchQuery] = useState('');
+  const [doctrineQuery, setDoctrineQuery] = useState('');
+  const [selectedTag, setSelectedTag] = useState<string>('all');
+  const [selectedSubject, setSelectedSubject] = useState(searchParams.get('subject_id') || 'all');
+  const [selectedStatus, setSelectedStatus] = useState('all');
+  const [onlyFavorites, setOnlyFavorites] = useState(false);
+
+  // Delete dialog state
+  const [deleteDigestId, setDeleteDigestId] = useState<string | null>(null);
+
+  // PDF upload state
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const [uploadingPdf, setUploadingPdf] = useState(false);
+
+  // Bar Review Deck Modal State
+  const [selectedDeckDigest, setSelectedDeckDigest] = useState<any | null>(null);
+
+  const fetchData = async () => {
+    if (!user) return;
+    setLoading(true);
+    try {
+      const [{ data: subjectsData }, { data: digestsData, error }] = await Promise.all([
+        supabase.from('subjects').select('*').eq('user_id', user.id).order('subject_name'),
+        supabase
+          .from('case_digests')
+          .select('*, subjects(subject_name, course_code, color_tag), case_digest_issues(id)')
+          .eq('user_id', user.id)
+          .order('updated_at', { ascending: false }),
+      ]);
+
+      if (error) throw error;
+      setSubjects(subjectsData || []);
+      setDigests(digestsData || []);
+    } catch (err: any) {
+      toast.error('Failed to load case digests: ' + err.message);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    fetchData();
+  }, [user]);
+
+  const handleToggleFavorite = async (digest: CaseDigest, e: React.MouseEvent) => {
+    e.stopPropagation();
+    try {
+      const nextFav = !digest.is_favorite;
+      const { error } = await supabase
+        .from('case_digests')
+        .update({ is_favorite: nextFav })
+        .eq('id', digest.id);
+
+      if (error) throw error;
+      setDigests((prev) =>
+        prev.map((d) => (d.id === digest.id ? { ...d, is_favorite: nextFav } : d))
+      );
+      toast.success(nextFav ? 'Added to favorites' : 'Removed from favorites');
+    } catch (err: any) {
+      toast.error('Failed to update favorite status');
+    }
+  };
+
+  const handleDuplicate = async (digestId: string, e: React.MouseEvent) => {
+    e.stopPropagation();
+    if (!user) return;
+    try {
+      // 1. Fetch full digest with issues and authorities
+      const { data: original, error: fetchErr } = await supabase
+        .from('case_digests')
+        .select('*, case_digest_issues(*), case_digest_authorities(*)')
+        .eq('id', digestId)
+        .single();
+
+      if (fetchErr || !original) throw fetchErr || new Error('Original digest not found');
+
+      // 2. Clone digest
+      const { id: _, created_at: __, updated_at: ___, case_digest_issues: issues, case_digest_authorities: authorities, ...rest } = original;
+
+      const { data: clonedDigest, error: cloneErr } = await supabase
+        .from('case_digests')
+        .insert({
+          ...rest,
+          case_title: `${original.case_title} (Copy)`,
+          status: 'draft',
+          user_id: user.id,
+        })
+        .select()
+        .single();
+
+      if (cloneErr || !clonedDigest) throw cloneErr;
+
+      // 3. Clone child issues
+      if (issues && issues.length > 0) {
+        const clonedIssues = issues.map((i: any) => ({
+          case_digest_id: clonedDigest.id,
+          issue_text: i.issue_text,
+          ruling_text: i.ruling_text,
+          sort_order: i.sort_order,
+        }));
+        await supabase.from('case_digest_issues').insert(clonedIssues);
+      }
+
+      // 4. Clone authorities
+      if (authorities && authorities.length > 0) {
+        const clonedAuth = authorities.map((a: any) => ({
+          case_digest_id: clonedDigest.id,
+          authority_title: a.authority_title,
+          authority_type: a.authority_type,
+          citation: a.citation,
+          relevant_provision: a.relevant_provision,
+          notes: a.notes,
+          sort_order: a.sort_order,
+        }));
+        await supabase.from('case_digest_authorities').insert(clonedAuth);
+      }
+
+      toast.success('Case digest duplicated successfully');
+      await fetchData();
+    } catch (err: any) {
+      toast.error('Failed to duplicate digest: ' + err.message);
+    }
+  };
+
+  const handleDelete = async () => {
+    if (!deleteDigestId) return;
+    try {
+      const { error } = await supabase.from('case_digests').delete().eq('id', deleteDigestId);
+      if (error) throw error;
+      toast.success('Case digest deleted');
+      setDeleteDigestId(null);
+      setDigests((prev) => prev.filter((d) => d.id !== deleteDigestId));
+    } catch (err: any) {
+      toast.error('Failed to delete digest: ' + err.message);
+    }
+  };
+
+  const handlePdfUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file || !user) return;
+    if (!file.name.toLowerCase().endsWith('.pdf')) {
+      toast.error('Please select a PDF file');
+      if (fileInputRef.current) fileInputRef.current.value = '';
+      return;
+    }
+    setUploadingPdf(true);
+    try {
+      const objectPath = `${user.id}/case_digests/${Date.now()}_${file.name}`;
+      const { data: uploadData, error: uploadErr } = await supabase.storage
+        .from('documents')
+        .upload(objectPath, file, { upsert: true });
+      if (uploadErr) throw uploadErr;
+      const uploadedPath = uploadData?.path || objectPath;
+
+      // Auto-trace the uploaded PDF into a structured case digest.
+      let tracedFields: Record<string, any> = {};
+      try {
+        const { data: extractData, error: extractErr } = await supabase.functions.invoke(
+          'extract-case-digest',
+          { body: { path: uploadedPath, bucket: 'documents' } }
+        );
+        if (!extractErr && extractData?.data?.fields) {
+          tracedFields = extractData.data.fields;
+        }
+      } catch {
+        // Fall back to a minimal record if extraction fails.
+      }
+
+      const { data: inserted, error: insertErr } = await supabase
+        .from('case_digests')
+        .insert({
+          user_id: user.id,
+          case_title:
+            (tracedFields.case_title && String(tracedFields.case_title).trim()) ||
+            file.name.replace(/\.pdf$/i, ''),
+          status: 'completed',
+          pdf_path: uploadedPath,
+          tags: [],
+          gr_number: tracedFields.gr_number || null,
+          decision_date: tracedFields.decision_date || null,
+          ponente: tracedFields.ponente || null,
+          area_of_law: tracedFields.area_of_law || null,
+          facts: tracedFields.facts || null,
+        })
+        .select()
+        .single();
+      if (insertErr) throw insertErr;
+
+      toast.success('PDF case digest uploaded and traced');
+      await fetchData();
+      if (inserted?.id) {
+        navigate(`/digests/${inserted.id}/edit`);
+      }
+    } catch (err: any) {
+      toast.error('Failed to upload PDF digest: ' + (err?.message || err));
+    } finally {
+      setUploadingPdf(false);
+      if (fileInputRef.current) fileInputRef.current.value = '';
+    }
+  };
+
+  // Extract unique custom tag chips from case digests
+  const allTags = Array.from(
+    new Set(
+      digests
+        .flatMap((d) => d.tags || [])
+        .filter((t): t is string => !!t && t.trim().length > 0)
+    )
+  ).sort();
+
+  const filteredDigests = digests.filter((d) => {
+    const matchesSearch =
+      (d.case_title ?? "").toLowerCase().includes(searchQuery.toLowerCase()) ||
+      (d.gr_number && d.gr_number.toLowerCase().includes(searchQuery.toLowerCase())) ||
+      (d.tags && d.tags.some((t) => t.toLowerCase().includes(searchQuery.toLowerCase())));
+
+    const matchesDoctrine =
+      !doctrineQuery.trim() ||
+      (d.doctrine && d.doctrine.toLowerCase().includes(doctrineQuery.toLowerCase())) ||
+      (d.ratio_decidendi && d.ratio_decidendi.toLowerCase().includes(doctrineQuery.toLowerCase()));
+
+    const matchesTag =
+      selectedTag === 'all' || (d.tags && d.tags.includes(selectedTag));
+
+    const matchesSubject = selectedSubject === 'all' || d.subject_id === selectedSubject;
+    const matchesStatus = selectedStatus === 'all' || d.status === selectedStatus;
+    const matchesFav = !onlyFavorites || d.is_favorite;
+
+    return matchesSearch && matchesDoctrine && matchesTag && matchesSubject && matchesStatus && matchesFav;
+  });
+
+  return (
+    <div className="space-y-6 max-w-7xl mx-auto pb-12">
+      {/* Page Title & New Digest CTA */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-border pb-4">
+        <div>
+          <h1 className="text-2xl sm:text-3xl font-serif font-bold tracking-tight text-foreground">
+            Case Digest Studio
+          </h1>
+          <p className="text-sm text-muted-foreground mt-1">
+            Browse, search, edit, and export your personal library of structured Philippine case digests.
+          </p>
+        </div>
+        <div className="flex items-center gap-2 self-start sm:self-auto">
+          <input
+            ref={fileInputRef}
+            type="file"
+            accept="application/pdf"
+            className="hidden"
+            onChange={handlePdfUpload}
+          />
+          <Button
+            variant="outline"
+            onClick={() => fileInputRef.current?.click()}
+            disabled={uploadingPdf}
+            className="self-start sm:self-auto"
+          >
+            {uploadingPdf ? (
+              <Loader2 className="h-4 w-4 mr-1.5 animate-spin" />
+            ) : (
+              <Upload className="h-4 w-4 mr-1.5" />
+            )}
+            {uploadingPdf ? 'Uploading...' : 'Upload PDF Digest'}
+          </Button>
+          <Button onClick={() => navigate('/digests/new')} className="self-start sm:self-auto">
+            <Plus className="h-4 w-4 mr-1.5" />
+            Brief New Case
+          </Button>
+        </div>
+      </div>
+
+      {/* Search & Filters */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-3">
+        <div className="relative sm:col-span-2 lg:col-span-5">
+          <Search className="absolute left-3 top-2.5 h-4 w-4 text-muted-foreground" />
+          <Input
+            placeholder="Search by title, G.R. number, doctrine, or tag..."
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            className="pl-9"
+          />
+        </div>
+
+        <div className="lg:col-span-3">
+          <Select value={selectedSubject} onValueChange={setSelectedSubject}>
+            <SelectTrigger>
+              <SelectValue placeholder="Filter by subject" />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all">All Subjects</SelectItem>
+              {subjects.map((s) => (
+                <SelectItem key={s.id} value={s.id}>
+                  {s.subject_name}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
+
+        <div className="lg:col-span-2">
+          <Select value={selectedStatus} onValueChange={setSelectedStatus}>
+            <SelectTrigger>
+              <SelectValue placeholder="Status" />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all">All Statuses</SelectItem>
+              <SelectItem value="completed">Completed</SelectItem>
+              <SelectItem value="draft">Drafts</SelectItem>
+            </SelectContent>
+          </Select>
+        </div>
+
+        <div className="lg:col-span-2 flex items-center">
+          <Button
+            type="button"
+            variant={onlyFavorites ? 'default' : 'outline'}
+            size="sm"
+            onClick={() => setOnlyFavorites(!onlyFavorites)}
+            className="w-full text-xs h-9 justify-center"
+          >
+            <Star className={`h-3.5 w-3.5 mr-1.5 ${onlyFavorites ? 'fill-current' : ''}`} />
+            Favorites Only
+          </Button>
+        </div>
+      </div>
+
+      {/* Doctrine Search & Tag Chips Filter */}
+      <div className="space-y-3 p-3.5 rounded-lg border border-border/80 bg-muted/15">
+        <div className="flex flex-col sm:flex-row gap-3 items-center">
+          <div className="relative flex-1 w-full">
+            <Search className="absolute left-3 top-2.5 h-4 w-4 text-accent" />
+            <Input
+              placeholder="Search legal doctrine or ratio decidendi (e.g. Intergenerational Responsibility, Due Process, Prudent Man)..."
+              value={doctrineQuery}
+              onChange={(e) => setDoctrineQuery(e.target.value)}
+              className="pl-9 text-xs h-9 bg-card"
+            />
+            {doctrineQuery && (
+              <button
+                type="button"
+                onClick={() => setDoctrineQuery('')}
+                className="absolute right-2.5 top-2.5 text-muted-foreground hover:text-foreground"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            )}
+          </div>
+
+          {selectedTag !== 'all' && (
+            <div className="flex items-center gap-1 shrink-0">
+              <span className="text-xs text-muted-foreground">Filtered by tag:</span>
+              <Badge variant="secondary" className="text-xs font-mono flex items-center gap-1">
+                #{selectedTag}
+                <X
+                  className="h-3 w-3 cursor-pointer hover:text-destructive"
+                  onClick={() => setSelectedTag('all')}
+                />
+              </Badge>
+            </div>
+          )}
+        </div>
+
+        {/* Custom Tag Chips */}
+        {allTags.length > 0 && (
+          <div className="flex flex-wrap items-center gap-1.5 pt-1">
+            <span className="text-xs font-mono text-muted-foreground flex items-center gap-1 mr-1">
+              <Tag className="h-3 w-3" /> Tags:
+            </span>
+
+            <Button
+              type="button"
+              variant={selectedTag === 'all' ? 'default' : 'outline'}
+              size="sm"
+              onClick={() => setSelectedTag('all')}
+              className="h-6 text-[11px] px-2.5 rounded-full"
+            >
+              All Tags ({digests.length})
+            </Button>
+
+            {allTags.map((tag) => {
+              const tagCount = digests.filter((d) => d.tags?.includes(tag)).length;
+              const isSelected = selectedTag === tag;
+              return (
+                <Button
+                  key={tag}
+                  type="button"
+                  variant={isSelected ? 'default' : 'outline'}
+                  size="sm"
+                  onClick={() => setSelectedTag(isSelected ? 'all' : tag)}
+                  className={`h-6 text-[11px] px-2.5 rounded-full transition-all ${
+                    isSelected ? 'font-semibold shadow-xs' : 'text-muted-foreground hover:text-foreground'
+                  }`}
+                >
+                  #{tag}
+                  <span className="ml-1 opacity-70 text-[10px]">({tagCount})</span>
+                </Button>
+              );
+            })}
+          </div>
+        )}
+      </div>
+
+      {/* Digests List / Grid */}
+      {loading ? (
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+          {[1, 2, 3, 4, 5, 6].map((n) => (
+            <Card key={n} className="animate-pulse h-60 bg-muted/30" />
+          ))}
+        </div>
+      ) : filteredDigests.length === 0 ? (
+        <EmptyState
+          iconType="scales"
+          title="No case digests found"
+          description={
+            searchQuery || selectedSubject !== 'all' || selectedStatus !== 'all' || onlyFavorites
+              ? 'No digests matched your search query or filter parameters.'
+              : 'Start preparing your law school case briefs with structured issues, rulings, and statutory citations.'
+          }
+          actionLabel="Brief New Case"
+          onAction={() => navigate('/digests/new')}
+        />
+      ) : (
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+          {filteredDigests.map((digest) => {
+            const subject = digest.subjects;
+            const issueCount = (digest as any).case_digest_issues?.length || 0;
+
+            return (
+              <Card
+                key={digest.id}
+                className="h-full flex flex-col justify-between hover:shadow-md transition-shadow duration-200 border-border group cursor-pointer"
+                onClick={() => navigate(`/digests/${digest.id}`)}
+              >
+                <div>
+                  {/* Top Bar with Subject & Favorite */}
+                  <div className="px-5 pt-4 pb-2 flex items-center justify-between">
+                    {subject ? (
+                      <Badge
+                        variant="outline"
+                        className="text-[10px] font-mono border-l-2 pl-1.5"
+                        style={{ borderLeftColor: subject.color_tag || '#8B1E1E' }}
+                      >
+                        {subject.course_code || subject.subject_name}
+                      </Badge>
+                    ) : (
+                      <Badge variant="outline" className="text-[10px] text-muted-foreground">
+                        General
+                      </Badge>
+                    )}
+
+                    <div className="flex items-center gap-1">
+                      <Button
+                        variant="ghost"
+                        size="icon"
+                        className="h-7 w-7 text-muted-foreground hover:text-amber-500"
+                        onClick={(e) => handleToggleFavorite(digest, e)}
+                        title={digest.is_favorite ? 'Remove favorite' : 'Mark favorite'}
+                      >
+                        <Star
+                          className={`h-4 w-4 ${
+                            digest.is_favorite ? 'fill-amber-500 text-amber-500' : ''
+                          }`}
+                        />
+                      </Button>
+                    </div>
+                  </div>
+
+                  <CardHeader className="pt-1 pb-2">
+                    <CardTitle className="font-serif text-lg leading-snug line-clamp-2 group-hover:text-accent transition-colors">
+                      {digest.case_title}
+                    </CardTitle>
+                    <CardDescription className="text-xs font-mono">
+                      {digest.gr_number || 'No G.R. Number'}
+                      {digest.decision_date ? ` • ${digest.decision_date}` : ''}
+                      {digest.ponente ? ` • ${digest.ponente}` : ''}
+                    </CardDescription>
+                  </CardHeader>
+
+                  <CardContent className="space-y-3 text-xs text-muted-foreground pb-3">
+                    {digest.doctrine ? (
+                      <div className="p-2.5 rounded bg-muted/40 border border-border/50 text-[11px] leading-relaxed line-clamp-3 italic text-foreground/90">
+                        &ldquo;{digest.doctrine}&rdquo;
+                      </div>
+                    ) : (
+                      <p className="line-clamp-3 leading-relaxed text-foreground/75">
+                        {digest.facts || 'No facts recorded.'}
+                      </p>
+                    )}
+
+                    {digest.tags && digest.tags.length > 0 && (
+                      <div className="flex flex-wrap gap-1">
+                        {digest.tags.slice(0, 3).map((t) => (
+                          <span
+                            key={t}
+                            className="inline-block text-[10px] bg-muted px-1.5 py-0.5 rounded text-muted-foreground"
+                          >
+                            #{t}
+                          </span>
+                        ))}
+                        {digest.tags.length > 3 && (
+                          <span className="text-[10px] text-muted-foreground">
+                            +{digest.tags.length - 3}
+                          </span>
+                        )}
+                      </div>
+                    )}
+                  </CardContent>
+                </div>
+
+                {/* Footer with actions */}
+                <CardFooter className="border-t border-border/60 pt-2.5 pb-2.5 flex items-center justify-between text-xs bg-muted/20">
+                  <div className="flex items-center gap-2">
+                    <Badge
+                      variant={digest.status === 'completed' ? 'default' : 'secondary'}
+                      className="text-[10px] uppercase font-mono"
+                    >
+                      {digest.status}
+                    </Badge>
+                    <span className="text-[11px] font-mono text-muted-foreground">
+                      {issueCount} {issueCount === 1 ? 'Issue' : 'Issues'}
+                    </span>
+                  </div>
+
+                  <div className="flex items-center gap-1" onClick={(e) => e.stopPropagation()}>
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      className="h-7 w-7 text-muted-foreground hover:text-accent"
+                      title="Generate Bar Review Presentation Deck"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setSelectedDeckDigest(digest);
+                      }}
+                    >
+                      <Presentation className="h-3.5 w-3.5" />
+                    </Button>
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      className="h-7 w-7 text-muted-foreground hover:text-foreground"
+                      title="Duplicate Digest"
+                      onClick={(e) => handleDuplicate(digest.id, e)}
+                    >
+                      <Copy className="h-3.5 w-3.5" />
+                    </Button>
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      className="h-7 w-7 text-muted-foreground hover:text-foreground"
+                      title="Edit Digest"
+                      onClick={() => navigate(`/digests/${digest.id}/edit`)}
+                    >
+                      <Edit2 className="h-3.5 w-3.5" />
+                    </Button>
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      className="h-7 w-7 text-muted-foreground hover:text-destructive"
+                      title="Delete Digest"
+                      onClick={() => setDeleteDigestId(digest.id)}
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </Button>
+                  </div>
+                </CardFooter>
+              </Card>
+            );
+          })}
+        </div>
+      )}
+
+      {/* Delete Confirmation Alert */}
+      <AlertDialog
+        open={!!deleteDigestId}
+        onOpenChange={(open) => !open && setDeleteDigestId(null)}
+      >
+        <AlertDialogContent className="max-w-[calc(100%-2rem)] md:max-w-lg">
+          <AlertDialogHeader>
+            <AlertDialogTitle className="font-serif">Delete Case Digest?</AlertDialogTitle>
+            <AlertDialogDescription className="text-sm">
+              Are you sure you want to delete this case digest? This action cannot be undone.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={handleDelete}
+              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+            >
+              Delete
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
+      {/* Bar Review Deck Generator Modal */}
+      <BarReviewDeckModal
+        open={!!selectedDeckDigest}
+        onOpenChange={(open) => !open && setSelectedDeckDigest(null)}
+        digest={selectedDeckDigest}
+        subjectName={selectedDeckDigest?.subjects?.subject_name}
+      />
+    </div>
+  );
+}
