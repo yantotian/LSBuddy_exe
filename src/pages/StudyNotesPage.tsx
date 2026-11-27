@@ -23,7 +23,8 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { Textarea } from '@/components/ui/textarea';
+import ReactQuill from 'react-quill';
+import 'react-quill/dist/quill.snow.css';
 import { useAuth } from '@/contexts/AuthContext';
 import { supabase } from '@/db/client';
 import type { CaseDigest, StudyNote, Subject } from '@/types/database';
@@ -217,6 +218,18 @@ export default function StudyNotesPage() {
     } catch (err: any) {
       toast.error('Failed to delete note: ' + err.message);
     }
+  };
+
+  const noteContentHtml = (value: string | null | undefined) => {
+    const raw = value ?? '';
+    if (!/<[a-z][\s\S]*>/i.test(raw)) {
+      return raw
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/\n/g, '<br />');
+    }
+    return raw;
   };
 
   const matchesFilters = (n: StudyNote) => {
@@ -459,7 +472,7 @@ export default function StudyNotesPage() {
                         </div>
                       </CardHeader>
                       <CardContent className="py-0 px-4 pb-3 text-xs text-muted-foreground">
-                        <p className="line-clamp-2 leading-relaxed">{note.content}</p>
+                        <div dangerouslySetInnerHTML={{ __html: note.content }} className="line-clamp-2 leading-relaxed" />
                         {note.tags && note.tags.length > 0 && (
                           <div className="flex flex-wrap gap-1 mt-2">
                             {note.tags.map((t) => (
@@ -565,9 +578,7 @@ export default function StudyNotesPage() {
                 </div>
               </CardHeader>
               <CardContent className="p-6 print:p-0 print:pt-4">
-                <div className="whitespace-pre-line text-sm leading-relaxed text-foreground print:text-black font-sans">
-                  {activeNote.content}
-                </div>
+                <div dangerouslySetInnerHTML={{ __html: noteContentHtml(activeNote.content) }} className="ql-editor !p-0 !text-sm !leading-relaxed text-foreground print:text-black font-sans" />
 
                 {activeNote.tags && activeNote.tags.length > 0 && (
                   <div className="mt-8 pt-4 border-t border-border print:border-black/30 flex flex-wrap gap-1.5">
@@ -591,7 +602,7 @@ export default function StudyNotesPage() {
 
       {/* Create / Edit Modal */}
       <Dialog open={modalOpen} onOpenChange={setModalOpen}>
-        <DialogContent className="max-w-[calc(100%-2rem)] md:max-w-2xl">
+        <DialogContent className="max-w-[calc(100%-2rem)] md:max-w-2xl max-h-[90vh] overflow-y-auto">
           <DialogHeader>
             <DialogTitle className="font-serif text-xl">
               {editingNote ? 'Edit Study Note' : 'Create Study Note'}
@@ -651,15 +662,15 @@ export default function StudyNotesPage() {
 
             <div className="space-y-2">
               <Label htmlFor="noteContent">Note Content *</Label>
-              <Textarea
-                id="noteContent"
-                value={content}
-                onChange={(e) => setContent(e.target.value)}
-                placeholder="Detailed explanations, articles, numbered requisites..."
-                rows={9}
-                className="leading-relaxed"
-                required
-              />
+              <div className="[&_.ql-container]:h-64 [&_.ql-container]:overflow-hidden [&_.ql-editor]:overflow-y-auto">
+                <ReactQuill
+                  theme="snow"
+                  value={content}
+                  onChange={(html) => setContent(html)}
+                  placeholder="Detailed explanations, articles, numbered requisites..."
+                  className="leading-relaxed"
+                />
+              </div>
             </div>
 
             {/* Tags */}
@@ -741,9 +752,7 @@ export default function StudyNotesPage() {
               </Button>
             </div>
           </DialogHeader>
-          <div className="whitespace-pre-line text-sm leading-relaxed text-foreground font-sans">
-            {activeNote?.content}
-          </div>
+          <div dangerouslySetInnerHTML={{ __html: noteContentHtml(activeNote?.content) }} className="ql-editor !p-0 !text-sm !leading-relaxed text-foreground font-sans" />
           {activeNote?.tags && activeNote.tags.length > 0 && (
             <div className="mt-6 pt-4 border-t border-border flex flex-wrap gap-1.5">
               {activeNote.tags.map((t) => (
