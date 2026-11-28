@@ -37,6 +37,8 @@ import {
   Copy,
   Maximize2,
   Minimize2,
+  ZoomIn,
+  ZoomOut,
 } from 'lucide-react';
 
 export default function StudyLibraryPage() {
@@ -68,6 +70,7 @@ export default function StudyLibraryPage() {
   const [viewingFileUrl, setViewingFileUrl] = useState<string | null>(null);
   const [viewingFileLoading, setViewingFileLoading] = useState(false);
   const [pdfExpanded, setPdfExpanded] = useState(false);
+const [fileZoom, setFileZoom] = useState(1);
   const [deleteDocId, setDeleteDocId] = useState<string | null>(null);
 
   // Legal Maxims state
@@ -138,6 +141,7 @@ export default function StudyLibraryPage() {
 
   useEffect(() => {
     setPdfExpanded(false);
+setFileZoom(1);
     if (!viewingDoc?.file_path) {
       if (viewingFileUrl) URL.revokeObjectURL(viewingFileUrl);
       setViewingFileUrl(null);
@@ -1426,28 +1430,56 @@ ${idx + 1}. **${p.title}** (${p.grNumber || 'SC'})
                   <div className="flex items-center justify-between gap-2">
                     <Label className="text-xs font-semibold">Uploaded File</Label>
                     {viewingFileUrl && (
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="sm"
-                        className="h-7 text-[11px] px-2"
-                        onClick={() => setPdfExpanded((prev) => !prev)}
-                        aria-label="Expand fullscreen view"
-                        title="Expand screen size"
-                        data-testid="expand-pdf-view"
-                      >
-                        {pdfExpanded ? (
+                      <div className="flex items-center gap-1">
+                        {viewingDoc?.file_type?.startsWith('image/') && (
                           <>
-                            <Minimize2 className="h-3.5 w-3.5 mr-1" />
-                            Collapse
-                          </>
-                        ) : (
-                          <>
-                            <Maximize2 className="h-3.5 w-3.5 mr-1" />
-                            Expand
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="sm"
+                              className="h-7 text-[11px] px-2"
+                              onClick={() => setFileZoom((z) => Math.max(0.5, Math.round((z - 0.25) * 100) / 100))}
+                              aria-label="Zoom out"
+                              title="Zoom out"
+                            >
+                              <ZoomOut className="h-3.5 w-3.5" />
+                            </Button>
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="sm"
+                              className="h-7 text-[11px] px-2"
+                              onClick={() => setFileZoom((z) => Math.min(3, Math.round((z + 0.25) * 100) / 100))}
+                              aria-label="Zoom in"
+                              title="Zoom in"
+                            >
+                              <ZoomIn className="h-3.5 w-3.5" />
+                            </Button>
                           </>
                         )}
-                      </Button>
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="sm"
+                          className="h-7 text-[11px] px-2"
+                          onClick={() => setPdfExpanded((prev) => !prev)}
+                          aria-label="Expand fullscreen view"
+                          title="Expand screen size"
+                          data-testid="expand-pdf-view"
+                        >
+                          {pdfExpanded ? (
+                            <>
+                              <Minimize2 className="h-3.5 w-3.5 mr-1" />
+                              Collapse
+                            </>
+                          ) : (
+                            <>
+                              <Maximize2 className="h-3.5 w-3.5 mr-1" />
+                              Expand
+                            </>
+                          )}
+                        </Button>
+                      </div>
                     )}
                   </div>
                   {viewingFileLoading ? (
@@ -1455,12 +1487,24 @@ ${idx + 1}. **${p.title}** (${p.grNumber || 'SC'})
                       <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
                     </div>
                   ) : viewingFileUrl ? (
-                    <iframe
-                      src={viewingFileUrl}
-                      title={viewingDoc.title}
-                      data-testid="study-library-pdf-viewer"
-                      className={`w-full ${pdfExpanded ? 'h-[80vh]' : 'h-[60vh]'} border border-border rounded bg-white`}
-                    />
+                    viewingDoc?.file_type?.startsWith('image/') ? (
+                      <div className="w-full h-[60vh] border border-border rounded bg-white overflow-auto flex items-center justify-center">
+                        <div style={{ width: `${fileZoom * 100}%`, height: `${fileZoom * 100}%` }} className="relative">
+                          <img
+                            src={viewingFileUrl}
+                            alt={viewingDoc.title}
+                            className="w-full h-full object-contain"
+                          />
+                        </div>
+                      </div>
+                    ) : (
+                      <iframe
+                        src={viewingFileUrl}
+                        title={viewingDoc.title}
+                        data-testid="study-library-pdf-viewer"
+                        className={`w-full ${pdfExpanded ? 'h-[80vh]' : 'h-[60vh]'} border border-border rounded bg-white`}
+                      />
+                    )
                   ) : (
                     <p className="text-sm text-muted-foreground">File could not be displayed.</p>
                   )}
