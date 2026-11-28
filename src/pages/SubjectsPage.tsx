@@ -83,9 +83,9 @@ const [schoolYearFilterInitialized, setSchoolYearFilterInitialized] = useState(f
           { data: noteCounts },
           { data: taskCounts },
         ] = await Promise.all([
-          supabase.from('case_digests').select('subject_id').in('subject_id', subjectIds),
-          supabase.from('study_notes').select('subject_id').in('subject_id', subjectIds),
-          supabase.from('study_tasks').select('subject_id').in('subject_id', subjectIds),
+          supabase.from('case_digests').select('id, subject_id').in('subject_id', subjectIds),
+          supabase.from('study_notes').select('id, subject_id').in('subject_id', subjectIds),
+          supabase.from('study_tasks').select('id, subject_id').in('subject_id', subjectIds),
         ]);
 
         const map: Record<string, { digests: number; notes: number; tasks: number }> = {};

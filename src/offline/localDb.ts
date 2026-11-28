@@ -206,6 +206,7 @@ export function detectConflict(
 
 export async function cacheRows(table: string, rows: LocalRecord[]): Promise<void> {
   if (!isLocalTable(table) || rows.length === 0) return;
+  if (rows.some((row) => row == null || row.id == null)) return;
   const store = tableStore(table);
   const existing = await store.where('id').anyOf(rows.map((row) => row.id)).toArray();
   const existingById = new Map(existing.map((row) => [row.id, row]));
