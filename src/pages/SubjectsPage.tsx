@@ -36,8 +36,9 @@ export default function SubjectsPage() {
   const [countsMap, setCountsMap] = useState<Record<string, { digests: number; notes: number; tasks: number }>>({});
   const [loading, setLoading] = useState(true);
   const [searchQuery, setSearchQuery] = useState('');
-  const [filterSemester, setFilterSemester] = useState('all');
-  const [filterSchoolYear, setFilterSchoolYear] = useState('all');
+const [filterSemester, setFilterSemester] = useState('all');
+const [filterSchoolYear, setFilterSchoolYear] = useState('all');
+const [schoolYearFilterInitialized, setSchoolYearFilterInitialized] = useState(false);
 
   // Create / Edit modal state
   const [modalOpen, setModalOpen] = useState(false);
@@ -114,6 +115,22 @@ export default function SubjectsPage() {
   useEffect(() => {
     fetchSubjects();
   }, [user]);
+
+  useEffect(() => {
+    if (schoolYearFilterInitialized || loading) return;
+    const latestSchoolYear = Array.from(
+      new Set(
+        subjects
+          .map((s) => s.academic_year)
+          .filter((y): y is string => !!y && y.trim().length > 0)
+          .concat(['2026-2027', '2025-2026', '2024-2025'])
+      )
+    ).sort().reverse()[0];
+    if (latestSchoolYear) {
+      setFilterSchoolYear(latestSchoolYear);
+    }
+    setSchoolYearFilterInitialized(true);
+  }, [subjects, loading, schoolYearFilterInitialized]);
 
   const handleOpenCreate = () => {
     setEditingSubject(null);

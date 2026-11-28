@@ -34,6 +34,7 @@ export default function StudyNotesPage() {
   const { user } = useAuth();
   const [searchParams] = useSearchParams();
   const initialSubject = searchParams.get('subject_id') || 'all';
+  const noteIdParam = searchParams.get('id');
 
   const [notes, setNotes] = useState<StudyNote[]>([]);
   const [subjects, setSubjects] = useState<Subject[]>([]);
@@ -128,7 +129,7 @@ export default function StudyNotesPage() {
   const handleOpenEdit = (note: StudyNote) => {
     setEditingNote(note);
     setTitle(note.title);
-    setContent(note.content);
+    setContent(noteContentHtml(note.content));
     setSubjectId(note.subject_id || '');
     setDigestId(note.case_digest_id || '');
     setTags(note.tags || []);
@@ -166,7 +167,8 @@ export default function StudyNotesPage() {
           .from('study_notes')
           .update({
             title: title.trim(),
-            content: content.trim(),
+             content,
+
             subject_id: subjectId === 'none' ? null : (subjectId || null),
             case_digest_id: digestId === 'none' ? null : (digestId || null),
             tags,
@@ -183,7 +185,7 @@ export default function StudyNotesPage() {
         const { data: inserted, error } = await supabase.from('study_notes').insert({
           user_id: user.id,
           title: title.trim(),
-          content: content.trim(),
+           content,
           subject_id: newSubjectId,
           case_digest_id: digestId === 'none' ? null : (digestId || null),
           tags,
@@ -191,7 +193,11 @@ export default function StudyNotesPage() {
         }).select('*, subjects(subject_name, course_code, color_tag), case_digests(case_title, gr_number)').single();
 
         if (error) throw error;
-        if (inserted) setActiveNote(inserted as StudyNote);
+        if (inserted) {
+          setActiveNote(inserted as StudyNote);
+          const insertedSubject = (inserted as StudyNote).subject_id || 'all';
+          if (insertedSubject !== selectedSubject) setSelectedSubject(insertedSubject);
+        }
         toast.success('Study note created');
       }
 
@@ -274,6 +280,20 @@ export default function StudyNotesPage() {
   })();
 
   useEffect(() => {
+    if (noteIdParam) {
+      const target = notes.find((n) => n.id === noteIdParam);
+      if (target) {
+        setActiveNote((prev) => (prev?.id === target.id ? prev : target));
+        const targetSubject = target.subject_id || 'all';
+        if (targetSubject !== selectedSubject) {
+          setSelectedSubject(targetSubject);
+        }
+      } else if (!loading) {
+        setActiveNote(null);
+      }
+      return;
+    }
+
     if (filteredNotes.length === 0) {
       setActiveNote(null);
       return;
@@ -282,7 +302,7 @@ export default function StudyNotesPage() {
       if (prev && filteredNotes.some((n) => n.id === prev.id)) return prev;
       return filteredNotes[0];
     });
-  }, [notes, selectedSubject, searchQuery]);
+  }, [notes, selectedSubject, searchQuery, noteIdParam, loading]);
 
   const persistSubjectOrder = async (_subjectKey: string, orderedIds: string[]) => {
     if (reorderBusy) return;
@@ -458,7 +478,11 @@ export default function StudyNotesPage() {
                       onDrop={(e) => { e.preventDefault(); void handleDropOnNote(note.id); }}
                       onDragEnd={() => { setDraggingNoteId(null); setDragOverNoteId(null); }}
                       className={`transition-all border-border hover:shadow-xs ${isSelected ? 'ring-2 ring-primary border-primary bg-card' : 'bg-card/70'} ${isDragOver ? 'ring-2 ring-accent' : ''} ${draggingNoteId === note.id ? 'opacity-50' : ''} ${reorderBusy ? 'cursor-default' : 'cursor-grab active:cursor-grabbing'}`}
-                      onClick={() => setActiveNote(note)}
+                      onClick={() => {
+                        setActiveNote(note);
+                        const noteSubject = note.subject_id || 'all';
+                        if (noteSubject !== selectedSubject) setSelectedSubject(noteSubject);
+                      }}
                     >
                       <CardHeader className="py-3 px-4">
                         <div className="flex items-start justify-between gap-2">
@@ -472,7 +496,7 @@ export default function StudyNotesPage() {
                         </div>
                       </CardHeader>
                       <CardContent className="py-0 px-4 pb-3 text-xs text-muted-foreground">
-                        <div dangerouslySetInnerHTML={{ __html: note.content }} className="line-clamp-2 leading-relaxed" />
+                         <div dangerouslySetInnerHTML={{ __html: noteContentHtml(note.content) }} className="line-clamp-2 leading-relaxed" />
                         {note.tags && note.tags.length > 0 && (
                           <div className="flex flex-wrap gap-1 mt-2">
                             {note.tags.map((t) => (
@@ -665,7 +689,7 @@ export default function StudyNotesPage() {
               <div className="[&_.ql-container]:h-64 [&_.ql-container]:overflow-hidden [&_.ql-editor]:overflow-y-auto">
                 <ReactQuill
                   theme="snow"
-                  value={content}
+                  defaultValue={content}
                   onChange={(html) => setContent(html)}
                   placeholder="Detailed explanations, articles, numbered requisites..."
                   className="leading-relaxed"
