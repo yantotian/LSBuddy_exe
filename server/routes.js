@@ -122,17 +122,21 @@ function buildWhere(table, req) {
       if (parts.length < 3) {
         throw new BadRequestError('Invalid or= filter: expected col:op:value');
       }
-      const col = parts[0];
+      const col = String(parts[0]).trim();
       const op = parts[1];
       const val = parts.slice(2).join(':');
       assertAllowedColumn(table, col);
+      const safeCol = TABLE_COLUMNS[table]?.includes(col) ? col : null;
+      if (!safeCol) {
+        throw new BadRequestError(`Unknown column "${col}"`);
+      }
       if (op !== 'ilike' && op !== 'eq') {
         throw new BadRequestError(`Invalid or= operator "${op}"`);
       }
       if (op === 'ilike') {
-        return { sql: `${col} LIKE ?`, param: val };
+        return { sql: `${safeCol} LIKE ?`, param: val };
       }
-      return { sql: `${col} = ?`, param: val };
+      return { sql: `${safeCol} = ?`, param: val };
     });
     const sql = `(${orGroups.map((g) => g.sql).join(' OR ')})`;
     clauses.push(sql);
