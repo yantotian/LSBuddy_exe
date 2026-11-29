@@ -12,6 +12,7 @@ import {
   Trash2,
 } from 'lucide-react';
 import { useEffect, useState } from 'react';
+import ReactQuill from 'react-quill-new';
 import { useSearchParams } from 'react-router-dom';
 import { toast } from 'sonner';
 import { EmptyState } from '@/components/common/EmptyState';
@@ -23,12 +24,42 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import ReactQuill from 'react-quill-new';
-import 'react-quill-new/dist/quill.snow.css';
 import { useAuth } from '@/contexts/AuthContext';
 import { supabase } from '@/db/client';
 import type { CaseDigest, StudyNote, Subject } from '@/types/database';
 import { exportNoteAsMarkdown } from '@/utils/noteExport';
+
+const noteContentHtml = (value: string | null | undefined) => {
+  const raw = value ?? '';
+  if (!/<[a-z][\s\S]*>/i.test(raw)) {
+    return raw
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/\n/g, '<br />');
+  }
+  return raw;
+};
+
+interface NoteContentProps {
+  value: string | null | undefined;
+  preview?: boolean;
+  className?: string;
+}
+
+function NoteContent({ value, preview = false, className = '' }: NoteContentProps) {
+  const tone = preview ? 'text-muted-foreground' : 'text-foreground print:text-black';
+  const sizing = preview
+    ? 'study-note-preview !text-xs !leading-relaxed'
+    : '!p-0 !text-sm !leading-relaxed font-sans';
+
+  return (
+    <div
+      className={`study-note-content ql-editor ${tone} ${sizing} ${className}`}
+      dangerouslySetInnerHTML={{ __html: noteContentHtml(value) }}
+    />
+  );
+}
 
 export default function StudyNotesPage() {
   const { user } = useAuth();
@@ -224,18 +255,6 @@ export default function StudyNotesPage() {
     } catch (err: any) {
       toast.error('Failed to delete note: ' + err.message);
     }
-  };
-
-  const noteContentHtml = (value: string | null | undefined) => {
-    const raw = value ?? '';
-    if (!/<[a-z][\s\S]*>/i.test(raw)) {
-      return raw
-        .replace(/&/g, '&amp;')
-        .replace(/</g, '&lt;')
-        .replace(/>/g, '&gt;')
-        .replace(/\n/g, '<br />');
-    }
-    return raw;
   };
 
   const matchesFilters = (n: StudyNote) => {
@@ -496,7 +515,7 @@ export default function StudyNotesPage() {
                         </div>
                       </CardHeader>
                       <CardContent className="py-0 px-4 pb-3 text-xs text-muted-foreground">
-                         <div dangerouslySetInnerHTML={{ __html: noteContentHtml(note.content) }} className="line-clamp-2 leading-relaxed" />
+                         <NoteContent value={note.content} preview />
                         {note.tags && note.tags.length > 0 && (
                           <div className="flex flex-wrap gap-1 mt-2">
                             {note.tags.map((t) => (
@@ -602,7 +621,7 @@ export default function StudyNotesPage() {
                 </div>
               </CardHeader>
               <CardContent className="p-6 print:p-0 print:pt-4">
-                <div dangerouslySetInnerHTML={{ __html: noteContentHtml(activeNote.content) }} className="ql-editor !p-0 !text-sm !leading-relaxed text-foreground print:text-black font-sans" />
+                <NoteContent value={activeNote.content} />
 
                 {activeNote.tags && activeNote.tags.length > 0 && (
                   <div className="mt-8 pt-4 border-t border-border print:border-black/30 flex flex-wrap gap-1.5">
@@ -776,7 +795,7 @@ export default function StudyNotesPage() {
               </Button>
             </div>
           </DialogHeader>
-          <div dangerouslySetInnerHTML={{ __html: noteContentHtml(activeNote?.content) }} className="ql-editor !p-0 !text-sm !leading-relaxed text-foreground font-sans" />
+          <NoteContent value={activeNote?.content} />
           {activeNote?.tags && activeNote.tags.length > 0 && (
             <div className="mt-6 pt-4 border-t border-border flex flex-wrap gap-1.5">
               {activeNote.tags.map((t) => (

@@ -233,6 +233,22 @@
   }
 }
 
+.study-note-content.ql-editor {
+  height: auto;
+  overflow: visible;
+  padding: 0;
+}
+
+.study-note-content.ql-editor > * {
+  cursor: auto;
+}
+
+.study-note-preview.ql-editor {
+  max-height: 3.25rem;
+  overflow: hidden;
+  white-space: normal;
+}
+
 /* Dedicated Philippine Academic Case Digest Print Rules */
 @media print {
   body {
@@ -252,6 +268,21 @@
   [role="dialog"],
   [data-sonner-toaster] {
     display: none !important;
+  }
+
+  .study-note-isolated-print {
+    box-shadow: none !important;
+    border: none !important;
+    padding: 0 !important;
+    margin: 0 !important;
+    width: 100% !important;
+    max-width: 100% !important;
+    position: static !important;
+  }
+
+  .study-note-content.ql-editor,
+  .study-note-content.ql-editor * {
+    color: #111111 !important;
   }
 
   .digest-print-root {
