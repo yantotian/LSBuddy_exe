@@ -1,19 +1,20 @@
-import React, { useState, useEffect } from 'react';
-import { useAuth } from '@/contexts/AuthContext';
-import { supabase } from '@/db/client';
-import { seedSampleDataForUser } from '@/utils/seedData';
-import { Card, CardContent, CardDescription, CardHeader, CardTitle, CardFooter } from '@/components/ui/card';
+import { Check, CheckCircle2, Download, FileJson, FileText, Loader2, Pencil, Plus, RotateCcw, Scale, ShieldAlert, Trash2, Upload, User, X } from 'lucide-react';
+import React, { useEffect, useRef, useState } from 'react';
+import { toast } from 'sonner';
+import SyncConflictsPanel from '@/components/sync/SyncConflictsPanel';
 import { Button } from '@/components/ui/button';
+import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from '@/components/ui/card';
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Switch } from '@/components/ui/switch';
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog';
-import SyncConflictsPanel from '@/components/sync/SyncConflictsPanel';
-import { toast } from 'sonner';
-import { User, FileText, Download, Trash2, RotateCcw, ShieldAlert, CheckCircle2, Loader2, Plus, Pencil, X, Check, Scale } from 'lucide-react';
+import { useAuth } from '@/contexts/AuthContext';
+import { supabase } from '@/db/client';
 import type { TemplateType } from '@/types/database';
+import { mergeBackup, type ParsedBackup, parseBackupFile, TABLE_LABELS } from '@/utils/backupImport';
 import { loadLegalFields, saveLegalFields } from '@/utils/legalFields';
+import { seedSampleDataForUser } from '@/utils/seedData';
 
 export default function SettingsPage() {
   const { user, profile, updateProfile, updateAccount, signOut } = useAuth();
@@ -39,6 +40,9 @@ export default function SettingsPage() {
   const [savingAccount, setSavingAccount] = useState(false);
   const [savingPreferences, setSavingPreferences] = useState(false);
   const [exportingData, setExportingData] = useState(false);
+  const [importingData, setImportingData] = useState(false);
+  const [pendingBackup, setPendingBackup] = useState<ParsedBackup | null>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
   const [reseeding, setReseeding] = useState(false);
 
   // Account deletion dialog state
@@ -248,6 +252,41 @@ export default function SettingsPage() {
       toast.error('Failed to export data: ' + err.message);
     } finally {
       setExportingData(false);
+    }
+  };
+
+  const handleBackupFileChange = async (event: React.ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    if (!file) return;
+
+    try {
+      const parsed = parseBackupFile(await file.text(), file.name);
+      setPendingBackup(parsed);
+      toast.success(`${parsed.preview.total} records found in ${file.name}. Review and merge below.`);
+    } catch (err: any) {
+      setPendingBackup(null);
+      toast.error('Backup could not be loaded: ' + (err?.message || err));
+    }
+  };
+
+  const handleImportBackup = async () => {
+    if (!user || !pendingBackup) return;
+    setImportingData(true);
+    try {
+      const result = await mergeBackup(pendingBackup, user.id);
+      if (result.errors.length > 0) {
+        toast.error(`Imported ${result.totalInserted} records with ${result.errors.length} issue(s): ${result.errors[0]}`);
+      } else if (result.totalInserted === 0) {
+        toast.info('No new records to import. Every record in this backup already exists.');
+      } else {
+        toast.success(`Merged ${result.totalInserted} records into your account.`);
+      }
+      setPendingBackup(null);
+    } catch (err: any) {
+      toast.error('Backup import failed: ' + (err?.message || err));
+    } finally {
+      setImportingData(false);
     }
   };
 
@@ -596,7 +635,7 @@ export default function SettingsPage() {
               <CardTitle className="text-xl font-serif">Data Backup & Sample Jurisprudence</CardTitle>
             </div>
             <CardDescription>
-              Export your academic records to standard JSON or reseed sample Philippine jurisprudence.
+              Export your academic records to JSON, import a previous backup, or reseed sample Philippine jurisprudence.
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-4">
@@ -625,6 +664,82 @@ export default function SettingsPage() {
                   </>
                 )}
               </Button>
+            </div>
+
+            <div className="p-4 rounded-lg bg-muted/50 border border-border space-y-4">
+              <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
+                <div className="space-y-1">
+                  <div className="text-sm font-semibold text-foreground">Import JSON Backup</div>
+                  <p className="text-xs text-muted-foreground">
+                    Upload a JSON backup downloaded from this application. Missing records are merged into your account.
+                  </p>
+                </div>
+                <Button
+                  variant="outline"
+                  onClick={() => fileInputRef.current?.click()}
+                  disabled={importingData}
+                  className="shrink-0"
+                >
+                  <Upload className="h-4 w-4 mr-2" />
+                  Choose JSON File
+                </Button>
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  accept="application/json,.json"
+                  className="hidden"
+                  onChange={handleBackupFileChange}
+                />
+              </div>
+
+              {pendingBackup && (
+                <div className="rounded-md border border-border bg-card p-3 space-y-3">
+                  <div className="flex items-start gap-2">
+                    <FileJson className="h-4 w-4 mt-0.5 text-accent shrink-0" />
+                    <div className="min-w-0 space-y-1">
+                      <p className="text-sm font-medium text-foreground truncate">{pendingBackup.preview.fileName}</p>
+                      <p className="text-xs text-muted-foreground">
+                        {pendingBackup.preview.total} records found
+                        {pendingBackup.preview.sourceUser ? ` from ${pendingBackup.preview.sourceUser}` : ''}
+                        {pendingBackup.preview.exportedAt
+                          ? ` · exported ${new Date(pendingBackup.preview.exportedAt).toLocaleString()}`
+                          : ''}
+                      </p>
+                      <p className="text-xs text-muted-foreground">
+                        {Object.entries(pendingBackup.preview.counts)
+                          .map(([table, count]) => `${TABLE_LABELS[table as keyof typeof TABLE_LABELS]}: ${count}`)
+                          .join(' · ')}
+                      </p>
+                    </div>
+                  </div>
+                  <div className="flex flex-wrap gap-2">
+                    <Button onClick={handleImportBackup} disabled={importingData || !user}>
+                      {importingData ? (
+                        <>
+                          <Loader2 className="h-4 w-4 mr-2 animate-spin" />
+                          Importing...
+                        </>
+                      ) : (
+                        <>
+                          <Upload className="h-4 w-4 mr-2" />
+                          Merge into My Account
+                        </>
+                      )}
+                    </Button>
+                    <Button
+                      variant="ghost"
+                      onClick={() => setPendingBackup(null)}
+                      disabled={importingData}
+                    >
+                      Cancel
+                    </Button>
+                  </div>
+                </div>
+              )}
+
+              <p className="text-xs text-muted-foreground">
+                Existing records are kept. Account credentials, profile preferences, and flashcards are not imported.
+              </p>
             </div>
 
             <div className="p-4 rounded-lg bg-muted/50 border border-border flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
