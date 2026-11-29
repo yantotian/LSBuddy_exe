@@ -47,7 +47,7 @@ export const UnlockProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     };
     void check();
     return () => { cancelled = true; };
-  }, [user, isAdmin]);
+  }, [user?.id, isAdmin]);
 
   const unlock = async (key: string): Promise<boolean> => {
     if (isAdmin) { setUnlocked(true); return true; }

@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useEffect, useState } from 'react';
+import React, { createContext, useContext, useEffect, useRef, useState } from 'react';
 import type { Session, User } from '@/db/client';
 import { supabase } from '@/db/client';
 import type { Profile } from '@/types/database';
@@ -27,6 +27,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [profile, setProfile] = useState<Profile | null>(null);
   const [permissions, setPermissions] = useState<string[]>([]);
   const [loading, setLoading] = useState(true);
+  const userRef = useRef<User | null>(null);
+  const initializedRef = useRef(false);
 
   const fetchProfile = async (authUser: User) => {
     try {
@@ -64,9 +66,19 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     let requestSeq = 0;
 
     const applyAuthState = async (currentSession: Session | null) => {
-      const seq = ++requestSeq;
-      if (mounted) setLoading(true);
       const currentUser = currentSession?.user ?? null;
+      const sameIdentity =
+        (!!currentUser && userRef.current?.id === currentUser.id) ||
+        (!currentUser && userRef.current === null);
+      if (initializedRef.current && sameIdentity) {
+        if (mounted) setSession(currentSession);
+        return;
+      }
+
+      const seq = ++requestSeq;
+      initializedRef.current = true;
+      userRef.current = currentUser;
+      if (mounted) setLoading(true);
       if (!mounted || seq !== requestSeq) return;
       setSession(currentSession);
       setUser(currentUser);
@@ -157,8 +169,12 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       if (error) throw error;
       const { data } = await supabase.auth.getSession();
       if (data.session) {
+        const nextUser = data.session.user as User;
         setSession(data.session);
-        setUser(data.session.user);
+        if (userRef.current?.id !== nextUser.id) {
+          userRef.current = nextUser;
+          setUser(nextUser);
+        }
       }
       await refreshProfile();
       return { error: null };
@@ -169,6 +185,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const signOut = async () => {
     await supabase.auth.signOut();
+    userRef.current = null;
     setUser(null);
     setSession(null);
     setProfile(null);

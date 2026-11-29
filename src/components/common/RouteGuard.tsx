@@ -1,5 +1,5 @@
-import { useEffect } from 'react';
-import { useNavigate, useLocation } from 'react-router-dom';
+import { useEffect, useState } from 'react';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '@/contexts/AuthContext';
 import { useUnlock } from '@/contexts/UnlockContext';
 import { routes } from '@/routes';
@@ -54,8 +54,13 @@ export function RouteGuard({ children }: RouteGuardProps) {
   const { unlocked } = useUnlock();
   const navigate = useNavigate();
   const location = useLocation();
+  const [hasLoadedOnce, setHasLoadedOnce] = useState(false);
 
   const LOCKED_ALLOWED = new Set(['dashboard', 'subjects', 'exams']);
+
+  useEffect(() => {
+    if (!loading) setHasLoadedOnce(true);
+  }, [loading]);
 
   useEffect(() => {
     if (loading) return;
@@ -81,7 +86,7 @@ export function RouteGuard({ children }: RouteGuardProps) {
     }
   }, [user, loading, location.pathname, navigate, isAdmin, permissions, unlocked]);
 
-  if (loading) {
+  if (loading && !hasLoadedOnce) {
     return (
       <div className="flex items-center justify-center min-h-screen">
         <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-primary"></div>

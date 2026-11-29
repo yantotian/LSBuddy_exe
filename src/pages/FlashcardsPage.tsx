@@ -1,34 +1,34 @@
-import { useState, useEffect } from 'react';
+import {
+  Box,
+  ChevronLeft,
+  ChevronRight,
+  Clock,
+  Edit2,
+  Eye,
+  Flame,
+  Layers,
+  Play,
+  RotateCcw,
+  ScrollText,
+  Trash2,
+} from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { toast } from 'sonner';
+import { EmptyState } from '@/components/common/EmptyState';
+import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from '@/components/ui/alert-dialog';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { Card, CardContent, CardFooter, CardHeader, CardTitle } from '@/components/ui/card';
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
+import { Progress } from '@/components/ui/progress';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { Textarea } from '@/components/ui/textarea';
 import { useAuth } from '@/contexts/AuthContext';
 import { supabase } from '@/db/client';
 import type { Flashcard, FlashcardConfidence, Subject } from '@/types/database';
-import { Card, CardContent, CardHeader, CardTitle, CardFooter } from '@/components/ui/card';
-import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
-import { Textarea } from '@/components/ui/textarea';
-import { Label } from '@/components/ui/label';
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
-import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from '@/components/ui/alert-dialog';
-import { Badge } from '@/components/ui/badge';
-import { Progress } from '@/components/ui/progress';
-import { EmptyState } from '@/components/common/EmptyState';
-import { loadLegalFields } from '@/utils/legalFields';
-import { toast } from 'sonner';
-import {
-  RotateCcw,
-  Play,
-  Trash2,
-  Edit2,
-  Eye,
-  ChevronRight,
-  ChevronLeft,
-  Layers,
-  ScrollText,
-  Clock,
-  Box,
-  Flame,
-} from 'lucide-react';
+import { legalFieldsStorageKey, loadLegalFields } from '@/utils/legalFields';
 
 const PHILIPPINE_CODAL_BOOKS = [
   { id: 'civil_code', name: 'Civil Code of the Philippines (R.A. 386)', category: 'Civil Law' },
@@ -180,14 +180,14 @@ export default function FlashcardsPage() {
   }, [user]);
 
   useEffect(() => {
-    const reload = () => setLegalFields(loadLegalFields(user?.id));
-    window.addEventListener('storage', reload);
-    window.addEventListener('focus', reload);
-    return () => {
-      window.removeEventListener('storage', reload);
-      window.removeEventListener('focus', reload);
+    const key = legalFieldsStorageKey(user?.id);
+    const onStorage = (event: StorageEvent) => {
+      if (event.key !== key) return;
+      setLegalFields(loadLegalFields(user?.id));
     };
-  }, [user]);
+    window.addEventListener('storage', onStorage);
+    return () => window.removeEventListener('storage', onStorage);
+  }, [user?.id]);
 
   // Check if a card is due for review today
   const isCardDue = (c: Flashcard) => {

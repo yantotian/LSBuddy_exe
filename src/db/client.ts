@@ -197,12 +197,22 @@ void client.auth.getSession().then(({ data }) => {
 });
 
 client.auth.onAuthStateChange((event, session) => {
+  const previousSession = currentSession;
   currentSession = toSession(session);
-  const mapped =
-    event === 'SIGNED_IN' ? 'SIGNED_IN' :
+  const sameUser =
+    !!currentSession && !!previousSession && currentSession.user.id === previousSession.user.id;
+  const sessionOnlyEvent =
+    sameUser &&
+    (event === 'SIGNED_IN' ||
+      event === 'INITIAL_SESSION' ||
+      event === 'USER_UPDATED' ||
+      event === 'TOKEN_REFRESHED');
+  const mapped = sessionOnlyEvent
+    ? 'TOKEN_REFRESHED'
+    : event === 'SIGNED_IN' ? 'SIGNED_IN' :
     event === 'SIGNED_OUT' ? 'SIGNED_OUT' :
     event === 'USER_UPDATED' ? 'USER_UPDATED' :
-    event === 'TOKEN_REFRESHED' ? 'TOKEN_REFRESHED' :
+    'TOKEN_REFRESHED' ? 'TOKEN_REFRESHED' :
     'INITIAL_SESSION';
   emitAuthEvent(mapped, currentSession);
 });
