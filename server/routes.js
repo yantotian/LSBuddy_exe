@@ -40,6 +40,13 @@ function assertTable(res, table) {
   return true;
 }
 
+function trustedTableIdentifier(table) {
+  if (!ALL_TABLES.includes(table)) {
+    throw new BadRequestError(`Unknown table: ${table}`);
+  }
+  return `"${table}"`;
+}
+
 class BadRequestError extends Error {
   constructor(message) {
     super(message);
@@ -524,9 +531,10 @@ tablesRouter.patch('/:table', express.json({ limit: '10mb' }), (req, res) => {
 tablesRouter.delete('/:table', (req, res) => {
   const { table } = req.params;
   if (!assertTable(res, table)) return;
-  let where, params, clientFilterCount;
+  let where, params, clientFilterCount, safeTable;
   try {
     ({ where, params, clientFilterCount } = scopedFilterSql(table, req));
+    safeTable = trustedTableIdentifier(table);
   } catch (err) {
     if (err instanceof BadRequestError) return badRequest(res, err.message, err.code);
     throw err;
@@ -534,7 +542,7 @@ tablesRouter.delete('/:table', (req, res) => {
   if (clientFilterCount === 0) return badRequest(res, 'Delete requires at least one filter (no full-table deletes)');
 
   try {
-    db.prepare(`DELETE FROM ${table}${where}`).run(...params);
+    db.prepare(`DELETE FROM ${safeTable}${where}`).run(...params);
   } catch {
     return res.status(400).json({ message: 'Delete failed', code: '400' });
   }
