@@ -14,7 +14,7 @@ import { requireAuth } from './auth.js';
 import { db } from './db.js';
 import path from 'node:path';
 import fs from 'node:fs';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, domainToASCII } from 'node:url';
 import { lookup } from 'node:dns/promises';
 import net from 'node:net';
 
@@ -189,14 +189,27 @@ async function fetchPublicImage(imageUrl) {
     if (u.protocol !== 'https:') {
       throw new Error('Only https: image URLs are allowed for remote OCR.');
     }
+    if (u.username || u.password) {
+      throw new Error('Credentials in URL are not allowed.');
+    }
     if (u.port && !['443'].includes(u.port)) {
       throw new Error('Non-standard ports blocked.');
     }
-    if (!isAllowedRemoteHost(u.hostname)) {
+    const asciiHost = domainToASCII(u.hostname);
+    if (!asciiHost) {
+      throw new Error('Invalid host.');
+    }
+    const normalizedHost = asciiHost.replace(/\.+$/, '');
+    if (!normalizedHost) {
+      throw new Error('Invalid host.');
+    }
+    if (!isAllowedRemoteHost(normalizedHost)) {
       throw new Error('Host is not allowed for remote OCR.');
     }
-    await assertPublicHost(u.hostname);
-    const response = await fetch(u.toString(), {
+    await assertPublicHost(normalizedHost);
+    const requestUrl = new URL(u.toString());
+    requestUrl.hostname = normalizedHost;
+    const response = await fetch(requestUrl.toString(), {
       redirect: 'manual',
       signal: AbortSignal.timeout(10000),
       headers: { Accept: 'image/*,application/pdf' },
