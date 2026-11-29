@@ -10,6 +10,7 @@
  * Every request is scoped to the authenticated user (former RLS policies).
  */
 import express from 'express';
+import rateLimit from 'express-rate-limit';
 import { requireAuth, isAdmin } from './auth.js';
 import {
   db,
@@ -25,6 +26,13 @@ import {
 } from './db.js';
 
 export const tablesRouter = express.Router();
+
+const tablesRateLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000, // 15 minutes
+  max: 100, // limit each IP to 100 requests per windowMs
+  standardHeaders: true,
+  legacyHeaders: false,
+});
 
 const SELECT_ALL = '*';
 
@@ -300,6 +308,7 @@ function assertParentOwnership(res, req, table, payload) {
   return true;
 }
 
+tablesRouter.use(tablesRateLimiter);
 tablesRouter.use(requireAuth);
 
 // ---------------------------------------------------------------------------
