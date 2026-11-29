@@ -386,6 +386,12 @@ setFileZoom(1);
       return;
     }
 
+    const allowedPreviewMimeTypes = new Set(['image/png', 'image/jpeg', 'image/webp', 'image/gif']);
+    if (!allowedPreviewMimeTypes.has(file.type)) {
+      toast.error('Unsupported image type. Please upload PNG, JPEG, WEBP, or GIF.');
+      return;
+    }
+
     let ocrFile = file;
     if (isImageFile(file)) {
       ocrFile = await resizeImageFile(file);
