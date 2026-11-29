@@ -95,6 +95,9 @@ const [fileZoom, setFileZoom] = useState(1);
   const [ocrSavingNote, setOcrSavingNote] = useState(false);
   const [ocrImagePreviewUrl, setOcrImagePreviewUrl] = useState<string | null>(null);
   const ocrFileInputRef = useRef<HTMLInputElement>(null);
+  const safeOcrImagePreviewUrl = ocrImagePreviewUrl && ocrImagePreviewUrl.startsWith('blob:')
+    ? ocrImagePreviewUrl
+    : null;
 
   // Local backup modal state
   const [backupModalOpen, setBackupModalOpen] = useState(false);
@@ -1115,13 +1118,13 @@ ${idx + 1}. **${p.title}** (${p.grNumber || 'SC'})
             </div>
 
             {/* Extracted Text Preview & Note Details */}
-            {ocrImagePreviewUrl ? (
+            {safeOcrImagePreviewUrl ? (
               <div className="space-y-2 border-t border-border pt-3">
                 <div className="text-xs font-mono font-bold text-accent uppercase flex items-center gap-1.5">
                   <ScanText className="h-4 w-4" /> Uploaded Image Preview
                 </div>
                 <img
-                  src={ocrImagePreviewUrl}
+                  src={safeOcrImagePreviewUrl}
                   alt="Uploaded scanned document preview"
                   data-testid="ocr-image-preview"
                   className="max-w-full w-auto h-auto max-h-[60vh] border border-border rounded bg-muted/30"
