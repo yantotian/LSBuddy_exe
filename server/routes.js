@@ -205,9 +205,12 @@ function applyOrderAndLimit(sql, req, table) {
   if (req.query.order) {
     const orderCol = String(req.query.order);
     assertAllowedColumn(table, orderCol);
+    const allowedCols = TABLE_COLUMNS[table] || [];
+    const trustedOrderCol = allowedCols.find((c) => c === orderCol);
+    if (!trustedOrderCol) throw new BadRequestError('Unknown column', '400');
     const dir = req.query.ascending === 'false' ? 'DESC' : 'ASC';
     const numericCols = new Set(['sort_order', 'estimated_duration', 'leitner_box', 'review_count', 'file_size']);
-    const orderExpr = numericCols.has(orderCol) ? orderCol : `${orderCol} COLLATE NOCASE`;
+    const orderExpr = numericCols.has(trustedOrderCol) ? trustedOrderCol : `${trustedOrderCol} COLLATE NOCASE`;
     out += ` ORDER BY ${orderExpr} ${dir}, created_at ASC`;
   }
   if (req.query.limit !== undefined) {
@@ -305,6 +308,8 @@ tablesRouter.use(requireAuth);
 tablesRouter.get('/:table', (req, res) => {
   const { table } = req.params;
   if (!assertTable(res, table)) return;
+  const trustedTable = ALL_TABLES.find((t) => t === table);
+  if (!trustedTable) return badRequest(res, 'Unknown table', '400');
 
   let clauses, params;
   try {
@@ -338,13 +343,13 @@ tablesRouter.get('/:table', (req, res) => {
   const isHead = req.query.head === 'true';
 
   if (isHead && req.query.count === 'exact') {
-    const row = db.prepare(`SELECT COUNT(*) AS n FROM ${table}${where}`).get(...params);
+    const row = db.prepare(`SELECT COUNT(*) AS n FROM ${trustedTable}${where}`).get(...params);
     return res.json({ count: row.n });
   }
 
   let sql;
   try {
-    sql = applyOrderAndLimit(`SELECT * FROM ${table}${where}`, req, table);
+    sql = applyOrderAndLimit(`SELECT * FROM ${trustedTable}${where}`, req, trustedTable);
   } catch (err) {
     if (err instanceof BadRequestError) return badRequest(res, err.message, err.code);
     throw err;
