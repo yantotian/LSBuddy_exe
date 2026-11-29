@@ -380,6 +380,8 @@ tablesRouter.get('/:table', (req, res) => {
 tablesRouter.post('/:table', express.json({ limit: '10mb' }), (req, res) => {
   const { table } = req.params;
   if (!assertTable(res, table)) return;
+  const safeTable = ALL_TABLES.find((t) => t === table);
+  if (!safeTable) return badRequest(res, 'Unknown table');
 
   const payloads = Array.isArray(req.body) ? req.body : [req.body];
   if (payloads.length === 0) return badRequest(res, 'Empty insert payload');
@@ -426,9 +428,9 @@ tablesRouter.post('/:table', express.json({ limit: '10mb' }), (req, res) => {
       }
       const row = defaultsForInsert(table, payload);
       const cols = Object.keys(row);
-      const sql = `INSERT INTO ${table} (${cols.join(',')}) VALUES (${cols.map(() => '?').join(',')})`;
+      const sql = `INSERT INTO ${safeTable} (${cols.join(',')}) VALUES (${cols.map(() => '?').join(',')})`;
       db.prepare(sql).run(...cols.map((c) => row[c]));
-      inserted.push(serializeRow(table, db.prepare(`SELECT * FROM ${table} WHERE id = ?`).get(row.id)));
+      inserted.push(serializeRow(table, db.prepare(`SELECT * FROM ${safeTable} WHERE id = ?`).get(row.id)));
     }
   });
 
