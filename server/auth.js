@@ -3,6 +3,7 @@
  * Replaces Supabase Auth: bcrypt password hashing, stateless JWT sessions.
  */
 import express from 'express';
+import rateLimit from 'express-rate-limit';
 import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
 import fs from 'node:fs';
@@ -227,6 +228,14 @@ export function isUnlocked() {
 }
 
 export const authRouter = express.Router();
+
+const authRouteRateLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 100,
+  standardHeaders: true,
+  legacyHeaders: false,
+});
+authRouter.use(authRouteRateLimiter);
 
 authRouter.post('/unlock', requireAuth, (req, res) => {
   const user = db.prepare('SELECT * FROM users WHERE id = ?').get(req.user.id);

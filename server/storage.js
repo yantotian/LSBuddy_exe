@@ -5,6 +5,7 @@
  * to the uploading user (equivalent to the former RLS policies).
  */
 import express from 'express';
+import rateLimit from 'express-rate-limit';
 import multer from 'multer';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -70,6 +71,13 @@ function resolveObjectPath(bucket, objectPath) {
 
 export const storageRouter = express.Router();
 
+const storageRateLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 100,
+  standardHeaders: true,
+  legacyHeaders: false,
+});
+storageRouter.use(storageRateLimiter);
 storageRouter.use(requireAuth);
 
 function multerErrorHandler(err, _req, res, next) {

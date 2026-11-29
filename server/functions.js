@@ -9,6 +9,7 @@
  * required.
  */
 import express from 'express';
+import rateLimit from 'express-rate-limit';
 import { PDFParse } from 'pdf-parse';
 import { requireAuth } from './auth.js';
 import { db } from './db.js';
@@ -37,6 +38,13 @@ function isAllowedRemoteHost(hostname) {
 
 export const functionsRouter = express.Router();
 
+const functionsRateLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 100,
+  standardHeaders: true,
+  legacyHeaders: false,
+});
+functionsRouter.use(functionsRateLimiter);
 functionsRouter.use(requireAuth);
 functionsRouter.use(express.json({ limit: '15mb' }));
 

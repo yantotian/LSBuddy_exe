@@ -1,5 +1,6 @@
 import './loadEnv.js';
 import express from 'express';
+import rateLimit from 'express-rate-limit';
 import { requireAuth } from './auth.js';
 
 const BASE_URL = process.env.JURIS_QDRANT_BASE_URL || 'https://juris.ph/api/qdrant';
@@ -78,7 +79,16 @@ async function getOrFetch(key, body) {
 
 export const qdrantRouter = express.Router();
 
-qdrantRouter.post('/qdrant/juris-decisions/retrieve', requireAuth, express.json({ limit: '512kb' }), async (req, res) => {
+const qdrantRateLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 100,
+  standardHeaders: true,
+  legacyHeaders: false,
+});
+qdrantRouter.use(qdrantRateLimiter);
+qdrantRouter.use(requireAuth);
+
+qdrantRouter.post('/qdrant/juris-decisions/retrieve', express.json({ limit: '512kb' }), async (req, res) => {
   const body = req.body;
   if (!body || typeof body !== 'object') {
     return res.status(400).json({ message: 'Invalid body', code: '400' });

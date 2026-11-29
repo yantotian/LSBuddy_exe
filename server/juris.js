@@ -8,6 +8,7 @@
  */
 import './loadEnv.js';
 import express from 'express';
+import rateLimit from 'express-rate-limit';
 import { requireAuth } from './auth.js';
 
 const BASE_URL = process.env.JURIS_API_BASE_URL || 'https://juris.ph/api/v1';
@@ -61,6 +62,13 @@ async function getOrFetch(url) {
 
 export const jurisRouter = express.Router();
 
+const jurisRateLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 100,
+  standardHeaders: true,
+  legacyHeaders: false,
+});
+jurisRouter.use(jurisRateLimiter);
 jurisRouter.use(requireAuth);
 
 jurisRouter.get('/search', async (req, res) => {
