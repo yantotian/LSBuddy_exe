@@ -21,6 +21,19 @@ import net from 'node:net';
 const __dirname = (() => { try { return path.dirname(fileURLToPath(import.meta.url)); } catch { return process.cwd(); } })();
 // Tesseract language models are cached here (server/data is git-ignored).
 const OCR_CACHE_PATH = process.env.DATA_DIR ? path.resolve(process.env.DATA_DIR) : path.join(__dirname, 'data');
+// Optional strict allow-list for remote OCR URLs (comma-separated hostnames).
+// Example: REMOTE_OCR_ALLOWED_HOSTS=images.example.com,cdn.example.org
+const REMOTE_OCR_ALLOWED_HOSTS = (process.env.REMOTE_OCR_ALLOWED_HOSTS || '')
+  .split(',')
+  .map((h) => h.trim().toLowerCase())
+  .filter(Boolean);
+
+function isAllowedRemoteHost(hostname) {
+  if (!hostname) return false;
+  const host = String(hostname).toLowerCase();
+  if (REMOTE_OCR_ALLOWED_HOSTS.length === 0) return false;
+  return REMOTE_OCR_ALLOWED_HOSTS.some((allowed) => host === allowed || host.endsWith(`.${allowed}`));
+}
 
 export const functionsRouter = express.Router();
 
@@ -178,6 +191,9 @@ async function fetchPublicImage(imageUrl) {
     }
     if (u.port && !['443'].includes(u.port)) {
       throw new Error('Non-standard ports blocked.');
+    }
+    if (!isAllowedRemoteHost(u.hostname)) {
+      throw new Error('Host is not allowed for remote OCR.');
     }
     await assertPublicHost(u.hostname);
     const response = await fetch(u.toString(), {
