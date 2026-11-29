@@ -68,8 +68,8 @@ describe('db client requests', () => {
     await db.from('subjects').select('*').eq('id', '42');
 
     const calledUrl = String(mocks.fetchMock.mock.calls[0][0]);
-    expect(calledUrl).toContain('/api/subjects');
-    expect(calledUrl).toContain('eq_id=42');
+    expect(calledUrl).toContain('/rest/v1/subjects');
+    expect(calledUrl).toContain('id=eq.42');
   });
 
   it('caches and queues uploads while offline', async () => {

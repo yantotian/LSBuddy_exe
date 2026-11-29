@@ -2,7 +2,10 @@ import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
 import { VitePWA } from "vite-plugin-pwa";
 
+const base = process.env.PAGES_BASE || "/";
+
 export default defineConfig({
+  base,
   plugins: [
     react(),
     VitePWA({
@@ -14,13 +17,13 @@ export default defineConfig({
         enabled: false,
       },
       manifest: {
-        id: "/",
+        id: base,
         name: "LexStudious PH - Philippine Law Study Buddy",
         short_name: "LexStudious",
         description:
           "Offline-first Philippine law study assistant for case digests, study notes, flashcards, tasks and examinations.",
-        start_url: "/",
-        scope: "/",
+        start_url: base,
+        scope: base,
         display: "standalone",
         display_override: ["standalone", "minimal-ui"],
         orientation: "any",
@@ -59,7 +62,7 @@ export default defineConfig({
       workbox: {
         globPatterns: ["**/*.{js,css,html,ico,png,svg,webmanifest,woff2}"],
         cleanupOutdatedCaches: true,
-        navigateFallback: "/index.html",
+        navigateFallback: `${base}index.html`,
         navigateFallbackDenylist: [/^\/api\//],
         runtimeCaching: [],
         skipWaiting: true,

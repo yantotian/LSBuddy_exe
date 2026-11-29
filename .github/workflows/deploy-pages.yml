@@ -21,9 +21,13 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 22
       - run: npm install --no-audit --no-fund
-      - run: npx vite build --base=/LSBuddy_exe/
+      - run: npm run build:pages
+        env:
+          PAGES_BASE: /LSBuddy_exe/
+          VITE_SUPABASE_URL: https://cgctdenofvpluamhfqjv.supabase.co
+          VITE_SUPABASE_PUBLISHABLE_KEY: sb_publishable_ym7hxT-vTDVlQkwxrVaVuw_F_ZsUzyI
       - uses: actions/upload-pages-artifact@v3
         with:
           path: dist
