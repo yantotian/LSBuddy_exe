@@ -54,10 +54,12 @@ function NoteContent({ value, preview = false, className = '' }: NoteContentProp
     : '!p-0 !text-sm !leading-relaxed font-sans';
 
   return (
-    <div
-      className={`study-note-content ql-editor ${tone} ${sizing} ${className}`}
-      dangerouslySetInnerHTML={{ __html: noteContentHtml(value) }}
-    />
+    <div className={`ql-snow ${tone} ${className}`}>
+      <div
+        className={`study-note-content ql-editor ${sizing}`}
+        dangerouslySetInnerHTML={{ __html: noteContentHtml(value) }}
+      />
+    </div>
   );
 }
 
@@ -194,20 +196,22 @@ export default function StudyNotesPage() {
     setSaving(true);
     try {
       if (editingNote) {
-        const { error } = await supabase
+        const { data: updated, error } = await supabase
           .from('study_notes')
           .update({
             title: title.trim(),
-             content,
-
+            content,
             subject_id: subjectId === 'none' ? null : (subjectId || null),
             case_digest_id: digestId === 'none' ? null : (digestId || null),
             tags,
             updated_at: new Date().toISOString(),
           })
-          .eq('id', editingNote.id);
+          .eq('id', editingNote.id)
+          .select('*, subjects(subject_name, course_code, color_tag), case_digests(case_title, gr_number)')
+          .single();
 
         if (error) throw error;
+        if (updated) setActiveNote(updated as StudyNote);
         toast.success('Study note updated');
       } else {
         const newSubjectId = subjectId === 'none' ? null : (subjectId || null);
@@ -216,7 +220,7 @@ export default function StudyNotesPage() {
         const { data: inserted, error } = await supabase.from('study_notes').insert({
           user_id: user.id,
           title: title.trim(),
-           content,
+          content,
           subject_id: newSubjectId,
           case_digest_id: digestId === 'none' ? null : (digestId || null),
           tags,
@@ -708,7 +712,7 @@ export default function StudyNotesPage() {
               <div className="[&_.ql-container]:h-64 [&_.ql-container]:overflow-hidden [&_.ql-editor]:overflow-y-auto">
                 <ReactQuill
                   theme="snow"
-                  defaultValue={content}
+                  value={content}
                   onChange={(html) => setContent(html)}
                   placeholder="Detailed explanations, articles, numbered requisites..."
                   className="leading-relaxed"
