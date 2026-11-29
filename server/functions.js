@@ -207,8 +207,10 @@ async function fetchPublicImage(imageUrl) {
       throw new Error('Host is not allowed for remote OCR.');
     }
     await assertPublicHost(normalizedHost);
-    const requestUrl = new URL(u.toString());
-    requestUrl.hostname = normalizedHost;
+    const requestUrl = new URL(`https://${normalizedHost}`);
+    requestUrl.pathname = u.pathname;
+    requestUrl.search = u.search;
+    requestUrl.hash = '';
     const response = await fetch(requestUrl.toString(), {
       redirect: 'manual',
       signal: AbortSignal.timeout(10000),
