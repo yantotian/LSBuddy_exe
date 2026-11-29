@@ -5,6 +5,7 @@
  */
 import express from 'express';
 import cors from 'cors';
+import rateLimit from 'express-rate-limit';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { authRouter, ensureDefaultStudent } from './auth.js';
@@ -136,9 +137,14 @@ const distDir = process.env.DIST_DIR
   : (fs.existsSync(path.resolve(__dirname, '..', 'dist'))
       ? path.resolve(__dirname, '..', 'dist')
       : path.resolve(__dirname, 'dist'));
+const frontendRateLimit = rateLimit({
+  windowMs: 15 * 60 * 1000, // 15 minutes
+  max: 200,
+});
+
 if (fs.existsSync(distDir)) {
   app.use(express.static(distDir));
-  app.get(/^(?!\/api).*/, (_req, res) => {
+  app.get(/^(?!\/api).*/, frontendRateLimit, (_req, res) => {
     res.sendFile(path.join(distDir, 'index.html'));
   });
 }
