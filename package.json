@@ -12,7 +12,7 @@
     "db:backup": "node scripts/backup-data.mjs",
     "auth:rotate-secret": "node scripts/rotate-jwt-secret.mjs",
     "build": "vite build",
-    "build:pages": "vite build && node -e \"require('fs').copyFileSync('dist/index.html', 'dist/404.html')\"",
+    "build:pages": "vite build && node scripts/generate-pages-routes.mjs",
     "build:sea": "node scripts/build-sea.mjs",
     "preview": "vite preview",
     "test": "vitest run",
