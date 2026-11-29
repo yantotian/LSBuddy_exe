@@ -37,7 +37,9 @@ const App: React.FC = () => {
 
   const handleUpdateNow = async () => {
     setPwaUpdateAvailable(false);
+    navigator.serviceWorker?.addEventListener('controllerchange', () => window.location.reload(), { once: true });
     await updateServiceWorker();
+    window.setTimeout(() => window.location.reload(), 2000);
   };
 
   useEffect(() => {

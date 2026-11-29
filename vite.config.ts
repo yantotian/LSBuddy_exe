@@ -66,7 +66,7 @@ export default defineConfig({
         navigateFallbackDenylist: [/^\/api\//],
         runtimeCaching: [],
          skipWaiting: false,
-         clientsClaim: true,
+         clientsClaim: false,
       },
       includeAssets: [
         "favicon.ico",

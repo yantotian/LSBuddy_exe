@@ -201,7 +201,9 @@ client.auth.onAuthStateChange((event, session) => {
   const mapped =
     event === 'SIGNED_IN' ? 'SIGNED_IN' :
     event === 'SIGNED_OUT' ? 'SIGNED_OUT' :
-    event === 'USER_UPDATED' ? 'USER_UPDATED' : 'INITIAL_SESSION';
+    event === 'USER_UPDATED' ? 'USER_UPDATED' :
+    event === 'TOKEN_REFRESHED' ? 'TOKEN_REFRESHED' :
+    'INITIAL_SESSION';
   emitAuthEvent(mapped, currentSession);
 });
 

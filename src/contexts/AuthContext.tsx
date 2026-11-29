@@ -96,7 +96,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     });
 
     const { data: { subscription } } = supabase.auth.onAuthStateChange(
-      (_event, currentSession) => {
+      (event, currentSession) => {
+        if (event === 'TOKEN_REFRESHED') {
+          if (mounted) setSession(currentSession);
+          return;
+        }
         void applyAuthState(currentSession);
       }
     );
