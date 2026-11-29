@@ -362,7 +362,7 @@ export default function SettingsPage() {
               <CardTitle className="text-xl font-serif">Account Credentials</CardTitle>
             </div>
             <CardDescription>
-              Update your username and password. (Default executable account: student / student123)
+              Update your username and password for this LexStudious account.
             </CardDescription>
           </CardHeader>
           <CardContent>

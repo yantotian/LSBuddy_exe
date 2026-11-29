@@ -30,9 +30,6 @@ export default function AuthPage() {
   // Only allow same-origin relative paths (blocks //evil.com open redirects).
   const from = rawFrom.startsWith('/') && !rawFrom.startsWith('//') && !rawFrom.startsWith('/\\') ? rawFrom : '/';
 
-  const searchParams = new URLSearchParams(location.search);
-  const defaultLogin = searchParams.get('default') === '1';
-
   const [loading, setLoading] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
 
@@ -42,7 +39,7 @@ export default function AuthPage() {
 
   const signInForm = useForm<z.infer<typeof signInSchema>>({
     resolver: zodResolver(signInSchema),
-    defaultValues: { username: defaultLogin ? 'student' : '', password: defaultLogin ? 'student123' : '' },
+    defaultValues: { username: '', password: '' },
   });
 
   const onSubmit = async (values: any) => {
@@ -189,7 +186,6 @@ export default function AuthPage() {
                         </FormItem>
                       )}
                     />
-                    {defaultLogin && <p className="text-xs text-muted-foreground text-center">Default account: student / student123</p>}
                     <Button type="submit" className="w-full h-11 mt-2 font-bold bg-foreground text-background hover:bg-foreground/90" disabled={loading}>
                       {loading ? <Loader2 className="h-4 w-4 mr-2 animate-spin" /> : <>Sign In to LexStudious PH <ArrowRight className="h-4 w-4 ml-2" /></>}
                     </Button>

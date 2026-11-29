@@ -71,7 +71,21 @@ app.use((_req, res, next) => {
     // API responses must never be cached by browsers or proxies.
     res.setHeader('Cache-Control', 'no-store');
   } else {
-    res.setHeader('Content-Security-Policy', "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data: https:; connect-src 'self' blob: https://juris.ph; worker-src 'self' blob:; frame-src 'self' blob:; child-src 'self' blob:; base-uri 'self'; frame-ancestors 'self'; form-action 'self'");
+    const csp = [
+      "default-src 'self'",
+      "script-src 'self'",
+      "style-src 'self' 'unsafe-inline'",
+      "img-src 'self' data: blob: https://*.supabase.co",
+      "font-src 'self' data: https:",
+      "connect-src 'self' blob: https://juris.ph https://*.supabase.co wss://*.supabase.co",
+      "worker-src 'self' blob:",
+      "frame-src 'self' blob:",
+      "child-src 'self' blob:",
+      "base-uri 'self'",
+      "frame-ancestors 'self'",
+      "form-action 'self'",
+    ].join('; ');
+    res.setHeader('Content-Security-Policy', csp);
   }
   next();
 });
