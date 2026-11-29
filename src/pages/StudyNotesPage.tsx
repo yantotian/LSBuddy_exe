@@ -712,8 +712,8 @@ export default function StudyNotesPage() {
               <div className="[&_.ql-container]:h-64 [&_.ql-container]:overflow-hidden [&_.ql-editor]:overflow-y-auto">
                 <ReactQuill
                   theme="snow"
-                  value={content}
-                  onChange={(html) => setContent(html)}
+                  defaultValue={content}
+                  onChange={(_, __, ___, editor) => setContent(editor.getHTML())}
                   placeholder="Detailed explanations, articles, numbered requisites..."
                   className="leading-relaxed"
                 />

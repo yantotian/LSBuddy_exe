@@ -243,6 +243,28 @@
   cursor: auto;
 }
 
+.study-note-content.ql-editor ul,
+.study-note-content.ql-editor ol {
+  padding-left: 1.5em;
+}
+
+.study-note-content.ql-editor ul {
+  list-style-type: disc;
+}
+
+.study-note-content.ql-editor ol {
+  list-style-type: decimal;
+}
+
+.study-note-content.ql-editor li:not([data-list]) {
+  list-style-type: inherit;
+  padding-left: 0;
+}
+
+.study-note-content.ql-editor p:empty::before {
+  content: '\00a0';
+}
+
 .study-note-preview.ql-editor {
   max-height: 3.25rem;
   overflow: hidden;
