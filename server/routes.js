@@ -471,9 +471,10 @@ function scopedFilterSql(table, req) {
 tablesRouter.patch('/:table', express.json({ limit: '10mb' }), (req, res) => {
   const { table } = req.params;
   if (!assertTable(res, table)) return;
-  let where, params, clientFilterCount;
+  let where, params, clientFilterCount, safeTable;
   try {
     ({ where, params, clientFilterCount } = scopedFilterSql(table, req));
+    safeTable = trustedTableIdentifier(table);
   } catch (err) {
     if (err instanceof BadRequestError) return badRequest(res, err.message, err.code);
     throw err;
@@ -521,14 +522,14 @@ tablesRouter.patch('/:table', express.json({ limit: '10mb' }), (req, res) => {
   const cols = Object.keys(updates);
   if (cols.length === 0) return badRequest(res, 'No valid fields to update');
   const setSql = cols.map((c) => `${c} = ?`).join(', ');
-  const sql = `UPDATE ${table} SET ${setSql}${where}`;
+  const sql = `UPDATE ${safeTable} SET ${setSql}${where}`;
   try {
     db.prepare(sql).run(...cols.map((c) => updates[c]), ...params);
   } catch {
     return res.status(400).json({ message: 'Update failed (invalid values)', code: '400' });
   }
 
-  const rows = db.prepare(`SELECT * FROM ${table}${where}`).all(...params);
+  const rows = db.prepare(`SELECT * FROM ${safeTable}${where}`).all(...params);
   res.json({ data: rows.map((r) => serializeRow(table, r)), error: null });
 });
 
