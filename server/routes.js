@@ -313,7 +313,7 @@ tablesRouter.get('/:table', (req, res) => {
 
   let clauses, params;
   try {
-    ({ clauses, params } = buildWhere(table, req));
+    ({ clauses, params } = buildWhere(trustedTable, req));
   } catch (err) {
     if (err instanceof BadRequestError) return badRequest(res, err.message, err.code);
     throw err;
@@ -365,9 +365,9 @@ tablesRouter.get('/:table', (req, res) => {
   // scoping above makes double-filtering harmless.
 
   if (relations.length) {
-    rows = attachRelations(table, rows, relations, req);
+    rows = attachRelations(trustedTable, rows, relations, req);
   }
-  const projected = projectRows(table, rows, columns).map((r) => serializeRow(table, r));
+  const projected = projectRows(trustedTable, rows, columns).map((r) => serializeRow(trustedTable, r));
 
   const single = req.query.single === 'true';
   if (single) {
