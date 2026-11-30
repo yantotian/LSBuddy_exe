@@ -1,7 +1,7 @@
 import { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '@/contexts/AuthContext';
-import { supabase } from '@/db/client';
+import { invalidateSubjectsCache, supabase } from '@/db/client';
 import type { Subject } from '@/types/database';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle, CardFooter } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -211,6 +211,7 @@ const [schoolYearFilterInitialized, setSchoolYearFilterInitialized] = useState(f
         toast.success('Subject created successfully');
       }
 
+      invalidateSubjectsCache();
       setModalOpen(false);
       await fetchSubjects();
     } catch (err: any) {
@@ -229,6 +230,7 @@ const [schoolYearFilterInitialized, setSchoolYearFilterInitialized] = useState(f
         .eq('id', deleteSubjectId);
 
       if (error) throw error;
+      invalidateSubjectsCache();
       toast.success('Subject deleted. (Associated digests and notes have been retained without subject tag)');
       setDeleteSubjectId(null);
       await fetchSubjects();

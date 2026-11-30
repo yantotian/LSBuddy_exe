@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef } from 'react';
 import { useAuth } from '@/contexts/AuthContext';
-import { supabase } from '@/db/client';
+import { fetchSubjects, supabase } from '@/db/client';
 import type { Subject, Flashcard, CaseDigest } from '@/types/database';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle, CardFooter } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -80,14 +80,14 @@ export default function TimedRecitationPage() {
     setLoading(true);
     try {
       const [{ data: sData }, { data: fData }, { data: dData }] = await Promise.all([
-        supabase.from('subjects').select('*').eq('user_id', user.id).order('subject_name'),
+        fetchSubjects(user.id),
         supabase
           .from('flashcards')
           .select('*, subjects(subject_name, course_code)')
           .eq('user_id', user.id),
         supabase
           .from('case_digests')
-          .select('*, subjects(subject_name, course_code)')
+          .select('id, case_title, gr_number, ponente, area_of_law, facts, ratio_decidendi, doctrine, subject_id, updated_at, subjects(subject_name, course_code)')
           .eq('user_id', user.id)
           .order('updated_at', { ascending: false }),
       ]);

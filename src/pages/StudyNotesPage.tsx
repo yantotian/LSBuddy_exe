@@ -27,7 +27,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { useAuth } from '@/contexts/AuthContext';
-import { supabase } from '@/db/client';
+import { fetchSubjects, supabase } from '@/db/client';
 import type { CaseDigest, StudyNote, Subject } from '@/types/database';
 import { exportNoteAsMarkdown } from '@/utils/noteExport';
 
@@ -125,11 +125,11 @@ export default function StudyNotesPage() {
     setLoading(true);
     try {
       const [{ data: sData }, { data: dData }, { data: nData, error }] = await Promise.all([
-        supabase.from('subjects').select('*').eq('user_id', user.id).order('subject_name'),
+        fetchSubjects(user.id),
         supabase.from('case_digests').select('id, case_title, gr_number').eq('user_id', user.id),
         supabase
           .from('study_notes')
-          .select('*, subjects(subject_name, course_code, color_tag), case_digests(case_title, gr_number)')
+          .select('id, subject_id, case_digest_id, title, content, note_type, tags, sort_order, created_at, updated_at, subjects(subject_name, course_code, color_tag), case_digests(case_title, gr_number)')
           .eq('user_id', user.id)
           .order('sort_order', { ascending: true }),
       ]);

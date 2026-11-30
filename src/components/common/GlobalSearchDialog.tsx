@@ -36,15 +36,19 @@ export function GlobalSearchDialog({ open, onOpenChange }: GlobalSearchDialogPro
   });
   const [loading, setLoading] = useState(false);
 
+  const trimmed = query.trim();
+  const ready = trimmed.length >= 3;
+
   useEffect(() => {
-    if (!open || !user || !query.trim()) {
+    if (!open || !user || !ready) {
       setResults({ digests: [], subjects: [], notes: [], tasks: [], citations: [] });
+      setLoading(false);
       return;
     }
 
     const timer = setTimeout(async () => {
       setLoading(true);
-      const searchTerm = `%${query.trim()}%`;
+      const searchTerm = `%${trimmed}%`;
 
       try {
         // Super admins search across every account; students see their own records only.
@@ -109,7 +113,7 @@ export function GlobalSearchDialog({ open, onOpenChange }: GlobalSearchDialogPro
     }, 250);
 
     return () => clearTimeout(timer);
-  }, [query, open, user]);
+  }, [trimmed, ready, open, user, isAdmin]);
 
   const handleSelect = (path: string) => {
     onOpenChange(false);
@@ -132,7 +136,12 @@ export function GlobalSearchDialog({ open, onOpenChange }: GlobalSearchDialogPro
       />
       <CommandList>
         {loading && <div className="p-4 text-center text-xs text-muted-foreground">Searching law records...</div>}
-        {!loading && query && !hasAnyResults && (
+        {!loading && open && !ready && (
+          <div className="p-4 text-center text-xs text-muted-foreground">
+            Type at least 3 characters to search.
+          </div>
+        )}
+        {!loading && ready && query && !hasAnyResults && (
           <CommandEmpty>No matching Philippine jurisprudence, subjects, or notes found.</CommandEmpty>
         )}
 

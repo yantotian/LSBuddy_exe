@@ -1,7 +1,7 @@
 import { useState, useEffect, useRef } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useAuth } from '@/contexts/AuthContext';
-import { supabase } from '@/db/client';
+import { fetchSubjects, supabase } from '@/db/client';
 import type { CaseDigest, Subject } from '@/types/database';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle, CardFooter } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -58,10 +58,12 @@ export default function CaseDigestsListPage() {
     setLoading(true);
     try {
       const [{ data: subjectsData }, { data: digestsData, error }] = await Promise.all([
-        supabase.from('subjects').select('*').eq('user_id', user.id).order('subject_name'),
+        fetchSubjects(user.id),
         supabase
           .from('case_digests')
-          .select('*, subjects(subject_name, course_code, color_tag), case_digest_issues(id)')
+          .select(
+            'id, case_title, gr_number, decision_date, ponente, doctrine, facts, ratio_decidendi, tags, status, is_favorite, subject_id, updated_at, subjects(subject_name, course_code, color_tag), case_digest_issues(id)'
+          )
           .eq('user_id', user.id)
           .order('updated_at', { ascending: false }),
       ]);

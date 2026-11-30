@@ -1,7 +1,7 @@
 import { useState, useEffect } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { useAuth } from '@/contexts/AuthContext';
-import { supabase } from '@/db/client';
+import { fetchSubjects, supabase } from '@/db/client';
 import type { StudyTask, Subject, TaskPriority, TaskStatus } from '@/types/database';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -57,7 +57,7 @@ export default function StudyTasksPage() {
     setLoading(true);
     try {
       const [{ data: sData }, { data: tData, error }] = await Promise.all([
-        supabase.from('subjects').select('*').eq('user_id', user.id).order('subject_name'),
+        fetchSubjects(user.id),
         supabase
           .from('study_tasks')
           .select('*, subjects(subject_name, course_code, color_tag)')

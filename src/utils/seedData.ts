@@ -1,4 +1,4 @@
-import { supabase } from '@/db/client';
+import { invalidateSubjectsCache, supabase } from '@/db/client';
 import type { Subject } from '@/types/database';
 
 export async function seedSampleDataForUser(userId: string) {
@@ -59,6 +59,7 @@ export async function seedSampleDataForUser(userId: string) {
       console.error('Failed to seed subjects:', subErr);
       return false;
     }
+    invalidateSubjectsCache();
 
     const constiSub = insertedSubjects.find((s: Subject) => s.subject_name.includes('Constitutional'));
     const civilSub = insertedSubjects.find((s: Subject) => s.subject_name.includes('Obligations'));

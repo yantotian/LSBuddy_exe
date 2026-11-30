@@ -1,7 +1,7 @@
 import { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '@/contexts/AuthContext';
-import { supabase } from '@/db/client';
+import { fetchSubjects, supabase } from '@/db/client';
 import type { CaseDigest, Examination, StudyTask, Subject } from '@/types/database';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -40,52 +40,67 @@ export default function DashboardPage() {
     if (!user) return;
     setLoading(true);
     try {
-       const [
-         { data: subData },
-         { data: digData },
-         { data: taskData },
-         { data: examData },
-         { count: nCounter },
-         { count: cCounter },
-         { count: dCounter },
-         { count: tCounter },
-         { count: tCompletedCounter },
-       ] = await Promise.all([
-         supabase.from('subjects').select('*').eq('user_id', user.id).order('subject_name'),
-         supabase
-           .from('case_digests')
-           .select('*, subjects(subject_name, course_code, color_tag)')
-           .eq('user_id', user.id)
-           .order('updated_at', { ascending: false })
-           .limit(5),
-         supabase
-           .from('study_tasks')
-           .select('*, subjects(subject_name, color_tag)')
-           .eq('user_id', user.id)
-           .order('due_date', { ascending: true })
-           .limit(6),
-         supabase
-           .from('examinations')
-           .select('*, subjects(subject_name, color_tag)')
-           .eq('user_id', user.id)
-           .order('examination_date', { ascending: true })
-           .limit(4),
-         supabase.from('study_notes').select('*', { count: 'exact', head: true }).eq('user_id', user.id),
-         supabase.from('legal_citations').select('*', { count: 'exact', head: true }).eq('user_id', user.id),
-         supabase.from('case_digests').select('*', { count: 'exact', head: true }).eq('user_id', user.id),
-         supabase.from('study_tasks').select('*', { count: 'exact', head: true }).eq('user_id', user.id),
-         supabase.from('study_tasks').select('*', { count: 'exact', head: true }).eq('user_id', user.id).eq('status', 'completed'),
-       ]);
+      // One RPC replaces five separate exact-count requests (fewer connections on free tier).
+      const { data: stats, error: statsError } = await supabase.rpc('get_dashboard_stats');
+
+      const [
+        { data: subData },
+        { data: digData },
+        { data: taskData },
+        { data: examData },
+      ] = await Promise.all([
+        fetchSubjects(user.id),
+        supabase
+          .from('case_digests')
+          .select('id, case_title, gr_number, doctrine, facts, is_favorite, updated_at, subjects(subject_name, course_code, color_tag)')
+          .eq('user_id', user.id)
+          .order('updated_at', { ascending: false })
+          .limit(5),
+        supabase
+          .from('study_tasks')
+          .select('*, subjects(subject_name, color_tag)')
+          .eq('user_id', user.id)
+          .order('due_date', { ascending: true })
+          .limit(6),
+        supabase
+          .from('examinations')
+          .select('*, subjects(subject_name, color_tag)')
+          .eq('user_id', user.id)
+          .order('examination_date', { ascending: true })
+          .limit(4),
+      ]);
 
       setSubjects(subData || []);
       setRecentDigests(digData || []);
       setTasks(taskData || []);
       setExams(examData || []);
-      setNotesCount(nCounter || 0);
-      setCitationsCount(cCounter || 0);
-      setDigestCount(dCounter || 0);
-      setTaskTotal(tCounter || 0);
-      setCompletedTaskCount(tCompletedCounter || 0);
+
+      if (!statsError && stats) {
+        setNotesCount(stats.notes_count || 0);
+        setCitationsCount(stats.citations_count || 0);
+        setDigestCount(stats.digests_count || 0);
+        setTaskTotal(stats.tasks_count || 0);
+        setCompletedTaskCount(stats.completed_tasks_count || 0);
+      } else {
+        const [
+          { count: nCounter },
+          { count: cCounter },
+          { count: dCounter },
+          { count: tCounter },
+          { count: tCompletedCounter },
+        ] = await Promise.all([
+          supabase.from('study_notes').select('*', { count: 'exact', head: true }).eq('user_id', user.id),
+          supabase.from('legal_citations').select('*', { count: 'exact', head: true }).eq('user_id', user.id),
+          supabase.from('case_digests').select('*', { count: 'exact', head: true }).eq('user_id', user.id),
+          supabase.from('study_tasks').select('*', { count: 'exact', head: true }).eq('user_id', user.id),
+          supabase.from('study_tasks').select('*', { count: 'exact', head: true }).eq('user_id', user.id).eq('status', 'completed'),
+        ]);
+        setNotesCount(nCounter || 0);
+        setCitationsCount(cCounter || 0);
+        setDigestCount(dCounter || 0);
+        setTaskTotal(tCounter || 0);
+        setCompletedTaskCount(tCompletedCounter || 0);
+      }
     } catch (err: any) {
       toast.error('Error fetching dashboard metrics: ' + err.message);
     } finally {

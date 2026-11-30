@@ -202,24 +202,18 @@ export default function SettingsPage() {
     if (!user) return;
     setExportingData(true);
     try {
-      // Gather all tables
-      const [
-        { data: subjects },
-        { data: digests },
-        { data: notes },
-        { data: tasks },
-        { data: exams },
-        { data: citations },
-        { data: documents },
-      ] = await Promise.all([
-        supabase.from('subjects').select('*').eq('user_id', user.id),
-        supabase.from('case_digests').select('*, case_digest_issues(*), case_digest_authorities(*)').eq('user_id', user.id),
-        supabase.from('study_notes').select('*').eq('user_id', user.id),
-        supabase.from('study_tasks').select('*').eq('user_id', user.id),
-        supabase.from('examinations').select('*').eq('user_id', user.id),
-        supabase.from('legal_citations').select('*').eq('user_id', user.id),
-        supabase.from('study_documents').select('*').eq('user_id', user.id),
-      ]);
+      // Fetch sequentially (one backend at a time) to avoid a memory spike
+      // from seven concurrent full-table responses on the free-tier instance.
+      const subjects = await supabase.from('subjects').select('*').eq('user_id', user.id);
+      const digests = await supabase
+        .from('case_digests')
+        .select('*, case_digest_issues(*), case_digest_authorities(*)')
+        .eq('user_id', user.id);
+      const notes = await supabase.from('study_notes').select('*').eq('user_id', user.id);
+      const tasks = await supabase.from('study_tasks').select('*').eq('user_id', user.id);
+      const exams = await supabase.from('examinations').select('*').eq('user_id', user.id);
+      const citations = await supabase.from('legal_citations').select('*').eq('user_id', user.id);
+      const documents = await supabase.from('study_documents').select('*').eq('user_id', user.id);
 
       const exportPayload = {
         exported_at: new Date().toISOString(),
@@ -227,13 +221,13 @@ export default function SettingsPage() {
         user_username: user.email,
         profile,
         data: {
-          subjects: subjects || [],
-          case_digests: digests || [],
-          study_notes: notes || [],
-          study_tasks: tasks || [],
-          examinations: exams || [],
-          legal_citations: citations || [],
-          study_documents: documents || [],
+          subjects: subjects.data || [],
+          case_digests: digests.data || [],
+          study_notes: notes.data || [],
+          study_tasks: tasks.data || [],
+          examinations: exams.data || [],
+          legal_citations: citations.data || [],
+          study_documents: documents.data || [],
         },
       };
 

@@ -460,6 +460,7 @@ export async function syncPendingMutations(): Promise<{ synced: number; failed: 
         }
         await removeOutboxEntry(syncing);
         synced += 1;
+        if (entry.table === 'subjects') invalidateSubjectsCache();
       } catch (err: any) {
         failed += 1;
         await updateOutboxEntry(syncing, {
@@ -1010,7 +1011,48 @@ export const db = {
   from(table: string) {
     return new TableQuery(table);
   },
+  async rpc(name: string, args: Record<string, unknown> = {}) {
+    try {
+      const { data, error } = await client.rpc(name, args);
+      if (error) return { data: null, error: toError(error) };
+      return { data, error: null };
+    } catch (err: any) {
+      return { data: null, error: serializeError(err) };
+    }
+  },
 };
+
+type SubjectsResult = { data: any[] | null; error: PostgrestError | null };
+
+let subjectsCache: { userId: string; rows: any[] } | null = null;
+let subjectsInflight: Promise<SubjectsResult> | null = null;
+
+/** Session-scoped subjects list. Replaces a network fetch on nearly every page. */
+export async function fetchSubjects(userId: string): Promise<SubjectsResult> {
+  if (!userId) return { data: null, error: { message: 'No user', code: 'NO_USER' } as PostgrestError };
+  if (subjectsCache?.userId === userId) return { data: subjectsCache.rows, error: null };
+  if (subjectsInflight) return subjectsInflight;
+  subjectsInflight = (async () => {
+    try {
+      const { data, error } = await db
+        .from('subjects')
+        .select('*')
+        .eq('user_id', userId)
+        .order('subject_name');
+      if (error) return { data: null, error };
+      const rows = Array.isArray(data) ? data : [];
+      subjectsCache = { userId, rows };
+      return { data: rows, error: null };
+    } finally {
+      subjectsInflight = null;
+    }
+  })();
+  return subjectsInflight;
+}
+
+export function invalidateSubjectsCache() {
+  subjectsCache = null;
+}
 
 export const supabase = { auth, storage, functions, ...db };
 export default supabase;

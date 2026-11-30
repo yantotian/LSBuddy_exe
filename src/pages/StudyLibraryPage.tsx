@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef } from 'react';
 import { useAuth } from '@/contexts/AuthContext';
-import { supabase } from '@/db/client';
+import { fetchSubjects, supabase } from '@/db/client';
 import { runOcr } from '@/utils/ocrClient';
 import type { StudyDocument, Subject, CaseDigest, LegalMaxim } from '@/types/database';
 import { Card, CardContent, CardHeader, CardTitle, CardFooter } from '@/components/ui/card';
@@ -107,16 +107,19 @@ const [fileZoom, setFileZoom] = useState(1);
     if (!user) return;
     setLoading(true);
     try {
-      const [{ data: sData }, { data: dData, error }, { data: userCases }, { data: mData }] = await Promise.all([
-        supabase.from('subjects').select('*').eq('user_id', user.id).order('subject_name'),
+      // Two sequential batches of two: peak backend concurrency is 2 (free-tier memory).
+      const [sData, dData] = await Promise.all([
+        fetchSubjects(user.id),
         supabase
           .from('study_documents')
           .select('*, subjects(subject_name, course_code, color_tag)')
           .eq('user_id', user.id)
           .order('created_at', { ascending: false }),
+      ]);
+      const [userCases, mData] = await Promise.all([
         supabase
           .from('case_digests')
-          .select('*, subjects(subject_name, course_code)')
+          .select('id, case_title, gr_number, ponente, area_of_law, decision_date, court, doctrine, facts, ratio_decidendi, updated_at, subjects(subject_name, course_code)')
           .eq('user_id', user.id)
           .order('updated_at', { ascending: false }),
         supabase
@@ -125,12 +128,12 @@ const [fileZoom, setFileZoom] = useState(1);
           .eq('user_id', user.id)
           .order('maxim', { ascending: true }),
       ]);
- 
-      if (error) throw error;
-      setSubjects(sData || []);
-      setDocuments(dData || []);
-      setUserDigests((userCases as CaseDigest[]) || []);
-      setMaxims((mData as LegalMaxim[]) || []);
+
+      if (dData.error) throw dData.error;
+      setSubjects(sData.data || []);
+      setDocuments(dData.data || []);
+      setUserDigests((userCases.data as CaseDigest[]) || []);
+      setMaxims((mData.data as LegalMaxim[]) || []);
     } catch (err: any) {
       toast.error('Failed to load study library: ' + err.message);
     } finally {

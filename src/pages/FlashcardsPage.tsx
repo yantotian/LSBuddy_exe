@@ -26,7 +26,7 @@ import { Progress } from '@/components/ui/progress';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Textarea } from '@/components/ui/textarea';
 import { useAuth } from '@/contexts/AuthContext';
-import { supabase } from '@/db/client';
+import { fetchSubjects, supabase } from '@/db/client';
 import type { Flashcard, FlashcardConfidence, Subject } from '@/types/database';
 import { legalFieldsStorageKey, loadLegalFields } from '@/utils/legalFields';
 
@@ -132,10 +132,10 @@ export default function FlashcardsPage() {
     setLoading(true);
     try {
       const [{ data: sData }, { data: cData, error }] = await Promise.all([
-        supabase.from('subjects').select('*').eq('user_id', user.id).order('subject_name'),
+        fetchSubjects(user.id),
         supabase
           .from('flashcards')
-          .select('*, subjects(subject_name, course_code, color_tag)')
+          .select('id, subject_id, deck_name, category, front_text, back_text, confidence_level, leitner_box, review_count, last_reviewed_at, next_review_at, created_at, updated_at, subjects(subject_name, course_code, color_tag)')
           .eq('user_id', user.id)
           .order('created_at', { ascending: false }),
       ]);
