@@ -1,4 +1,6 @@
 import {
+  ChevronLeft,
+  ChevronRight,
   Download,
   Edit2,
   GripVertical,
@@ -11,7 +13,7 @@ import {
   Tag,
   Trash2,
 } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import ReactQuill from 'react-quill-new';
 import { useSearchParams } from 'react-router-dom';
 import { toast } from 'sonner';
@@ -65,7 +67,7 @@ function NoteContent({ value, preview = false, className = '' }: NoteContentProp
 
 export default function StudyNotesPage() {
   const { user } = useAuth();
-  const [searchParams] = useSearchParams();
+  const [searchParams, setSearchParams] = useSearchParams();
   const initialSubject = searchParams.get('subject_id') || 'all';
   const noteIdParam = searchParams.get('id');
 
@@ -97,6 +99,9 @@ export default function StudyNotesPage() {
   const [dragOverNoteId, setDragOverNoteId] = useState<string | null>(null);
   const [reorderBusy, setReorderBusy] = useState(false);
   const [noteExpanded, setNoteExpanded] = useState(false);
+  const keepExpandedRef = useRef(false);
+  const expandedContentRef = useRef<HTMLDivElement | null>(null);
+  const touchStartXRef = useRef<number | null>(null);
 
   const handleExportNote = () => {
     if (!activeNote) return;
@@ -145,8 +150,16 @@ export default function StudyNotesPage() {
   }, [user]);
 
   useEffect(() => {
+    if (keepExpandedRef.current) {
+      keepExpandedRef.current = false;
+      return;
+    }
     setNoteExpanded(false);
   }, [activeNote?.id]);
+
+  useEffect(() => {
+    if (noteExpanded) expandedContentRef.current?.scrollTo({ top: 0 });
+  }, [noteExpanded, activeNote?.id]);
 
   const handleOpenCreate = () => {
     setEditingNote(null);
@@ -301,6 +314,43 @@ export default function StudyNotesPage() {
     for (const g of groups.values()) { g.notes.sort((a, b) => (a.sort_order ?? 0) - (b.sort_order ?? 0)); ordered.push(g); }
     return ordered;
   })();
+
+  // Expanded view navigation: follows the same order as the visible (grouped) list
+  const visibleNotes = groupedNotes.flatMap((g) => g.notes);
+  const activeNoteIndex = activeNote ? visibleNotes.findIndex((n) => n.id === activeNote.id) : -1;
+  const canGoPrevNote = activeNoteIndex > 0;
+  const canGoNextNote = activeNoteIndex >= 0 && activeNoteIndex < visibleNotes.length - 1;
+
+  const goToAdjacentNote = (direction: 1 | -1) => {
+    if (activeNoteIndex === -1) return;
+    const next = visibleNotes[activeNoteIndex + direction];
+    if (!next) return;
+    keepExpandedRef.current = true;
+    setActiveNote(next);
+    if (noteIdParam) {
+      setSearchParams(
+        (prev) => {
+          const params = new URLSearchParams(prev);
+          params.set('id', next.id);
+          return params;
+        },
+        { replace: true }
+      );
+    }
+  };
+
+  const handleExpandedTouchStart = (e: React.TouchEvent<HTMLDivElement>) => {
+    touchStartXRef.current = e.touches[0]?.clientX ?? null;
+  };
+
+  const handleExpandedTouchEnd = (e: React.TouchEvent<HTMLDivElement>) => {
+    const startX = touchStartXRef.current;
+    touchStartXRef.current = null;
+    if (startX == null) return;
+    const deltaX = (e.changedTouches[0]?.clientX ?? startX) - startX;
+    if (Math.abs(deltaX) < 60) return;
+    goToAdjacentNote(deltaX < 0 ? 1 : -1);
+  };
 
   useEffect(() => {
     if (noteIdParam) {
@@ -768,7 +818,12 @@ export default function StudyNotesPage() {
 
       {/* Expanded Note View */}
       <Dialog open={noteExpanded && !!activeNote} onOpenChange={setNoteExpanded}>
-        <DialogContent className="max-w-[calc(100%-2rem)] md:max-w-6xl w-[95vw] max-h-[90vh] overflow-y-auto">
+        <DialogContent
+          ref={expandedContentRef}
+          onTouchStart={handleExpandedTouchStart}
+          onTouchEnd={handleExpandedTouchEnd}
+          className="max-w-[calc(100%-2rem)] md:max-w-6xl w-[95vw] max-h-[90vh] overflow-y-auto"
+        >
           <DialogHeader>
             <div className="flex items-start justify-between gap-4">
               <div className="space-y-1">
@@ -783,20 +838,59 @@ export default function StudyNotesPage() {
                 <DialogDescription className="text-xs font-mono">
                   Last updated: {activeNote ? new Date(activeNote.updated_at).toLocaleDateString() : ''}
                   {activeNote?.case_digests ? ` • Linked Case: ${activeNote.case_digests.case_title}` : ''}
+                  {visibleNotes.length > 1 && (
+                    <span className="block text-[10px] text-muted-foreground/70 mt-0.5">
+                      Swipe left or right, or use the arrows, to move between notes
+                    </span>
+                  )}
                 </DialogDescription>
               </div>
-              <Button
-                type="button"
-                variant="ghost"
-                size="sm"
-                onClick={() => setNoteExpanded(false)}
-                className="text-xs h-8 shrink-0"
-                aria-label="Collapse fullscreen view"
-                title="Collapse screen size"
+              <div
+                className="flex items-center gap-1.5 shrink-0 flex-wrap justify-end pr-6 print:hidden"
+                data-testid="expanded-note-nav"
               >
-                <Minimize2 className="h-3.5 w-3.5 mr-1" />
-                Collapse
-              </Button>
+                <span className="text-[10px] font-mono text-muted-foreground tabular-nums mr-1">
+                  {activeNoteIndex >= 0 ? `Note ${activeNoteIndex + 1} of ${visibleNotes.length}` : ''}
+                </span>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => goToAdjacentNote(-1)}
+                  disabled={!canGoPrevNote}
+                  className="text-xs h-8 px-2"
+                  title="Previous note (swipe right)"
+                  aria-label="Previous note"
+                  data-testid="prev-note-view"
+                >
+                  <ChevronLeft className="h-3.5 w-3.5" />
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => goToAdjacentNote(1)}
+                  disabled={!canGoNextNote}
+                  className="text-xs h-8 px-2"
+                  title="Next note (swipe left)"
+                  aria-label="Next note"
+                  data-testid="next-note-view"
+                >
+                  <ChevronRight className="h-3.5 w-3.5" />
+                </Button>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => setNoteExpanded(false)}
+                  className="text-xs h-8"
+                  aria-label="Collapse fullscreen view"
+                  title="Collapse screen size"
+                >
+                  <Minimize2 className="h-3.5 w-3.5 mr-1" />
+                  Collapse
+                </Button>
+              </div>
             </div>
           </DialogHeader>
           <NoteContent value={activeNote?.content} />
