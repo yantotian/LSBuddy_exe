@@ -17,6 +17,7 @@ import { qdrantRouter } from './qdrant.js';
 import { db } from './db.js';
 import fs from 'node:fs';
 import { systemRouter } from './system.js';
+import { supabaseCompatRouter } from './supabaseCompat.js';
 
 const __dirname = (() => { try { return path.dirname(fileURLToPath(import.meta.url)); } catch { return process.cwd(); } })();
 const dataDir = process.env.DATA_DIR ? path.resolve(process.env.DATA_DIR) : path.join(__dirname, 'data');
@@ -131,6 +132,11 @@ app.use('/api/system', systemRouter);
 // so GET/DELETE requests that carry no body pass through untouched.
 app.use('/api', tablesRouter);
 
+// Supabase-compatible surface (/auth/v1, /rest/v1, /storage/v1, /functions/v1, /roles)
+// so the existing supabase-js client works against this host when VITE_SUPABASE_URL
+// is set to the app origin. Hosted Supabase remains untouched for GitHub Pages.
+app.use(supabaseCompatRouter);
+
 // Serve the built frontend (single-process production deployment).
 const distDir = process.env.DIST_DIR
   ? path.resolve(process.env.DIST_DIR)
@@ -160,7 +166,7 @@ app.use((err, _req, res, _next) => {
 
 const server = app.listen(PORT, HOST, () => {
   console.log(`LexStudious server running on http://${HOST}:${PORT}`);
-  console.log(`SQLite database: server/data/lexstudious.db`);
+  console.log(`SQLite database: ${path.join(dataDir, 'lexstudious.db')}`);
 });
 server.timeout = 30000;
 server.headersTimeout = 35000;

@@ -530,7 +530,14 @@ authRouter.get('/roles', requireAuth, requireAdmin, (_req, res) => {
   const perms = db.prepare('SELECT role_id, module FROM role_permissions').all();
   const byRole = {};
   for (const p of perms) (byRole[p.role_id] ||= []).push(p.module);
-  res.json({ data: roles.map((r) => ({ ...r, modules: byRole[r.id] || [] })), error: null });
+  res.json({
+    data: roles.map((r) => ({
+      ...r,
+      is_system: !!r.is_system,
+      modules: byRole[r.id] || [],
+    })),
+    error: null,
+  });
 });
 
 authRouter.post('/roles', requireAuth, requireAdmin, (req, res) => {

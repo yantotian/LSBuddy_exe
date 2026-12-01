@@ -177,13 +177,37 @@ export const TABLE_COLUMNS = {
 };
 
 /**
- * Embedded relations used by select('*, child_table(*)') queries.
- * Maps: table -> { relationName -> { childTable, fk } }.
+ * Embedded relations used by select('*, child_table(*), parent(col)') queries.
+ * Child: one-to-many (childTable.fk → parent.id).
+ * Parent: many-to-one (parentTable via this table's fk column).
  */
 export const EMBEDDED_RELATIONS = {
   case_digests: {
     case_digest_issues: { childTable: 'case_digest_issues', fk: 'case_digest_id' },
     case_digest_authorities: { childTable: 'case_digest_authorities', fk: 'case_digest_id' },
+    subjects: { parentTable: 'subjects', fk: 'subject_id', embed: 'subjects' },
+  },
+  study_tasks: {
+    subjects: { parentTable: 'subjects', fk: 'subject_id', embed: 'subjects' },
+  },
+  examinations: {
+    subjects: { parentTable: 'subjects', fk: 'subject_id', embed: 'subjects' },
+  },
+  study_notes: {
+    subjects: { parentTable: 'subjects', fk: 'subject_id', embed: 'subjects' },
+    case_digests: { parentTable: 'case_digests', fk: 'case_digest_id', embed: 'case_digests' },
+  },
+  legal_citations: {
+    subjects: { parentTable: 'subjects', fk: 'subject_id', embed: 'subjects' },
+  },
+  flashcards: {
+    subjects: { parentTable: 'subjects', fk: 'subject_id', embed: 'subjects' },
+  },
+  legal_maxims: {
+    subjects: { parentTable: 'subjects', fk: 'subject_id', embed: 'subjects' },
+  },
+  study_documents: {
+    subjects: { parentTable: 'subjects', fk: 'subject_id', embed: 'subjects' },
   },
 };
 

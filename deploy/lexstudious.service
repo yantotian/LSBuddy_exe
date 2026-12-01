@@ -10,19 +10,21 @@ Group=lexstudious
 WorkingDirectory=/opt/lexstudious/app
 Environment=NODE_ENV=production
 Environment=PORT=7777
+# Application storage: SQLite, uploads, OCR cache, .jwt-secret
+Environment=DATA_DIR=/etc/srv
 EnvironmentFile=-/opt/lexstudious/app/server/.env
-ExecStartPre=/usr/bin/mkdir -p /opt/lexstudious/app/server/data
+ExecStartPre=/usr/bin/mkdir -p /etc/srv/uploads
 ExecStart=/usr/bin/node server/index.js
 Restart=on-failure
 RestartSec=5
 StandardOutput=journal
 StandardError=journal
 
-# Hardening (safe for an unprivileged Node socket + local files)
+# Hardening (safe for an unprivileged Node socket + local files under /etc/srv)
 NoNewPrivileges=true
 PrivateTmp=true
 ProtectSystem=full
-ReadWritePaths=/opt/lexstudious
+ReadWritePaths=/etc/srv /opt/lexstudious
 ProtectHome=true
 
 [Install]

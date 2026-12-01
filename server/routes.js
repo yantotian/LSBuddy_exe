@@ -82,7 +82,7 @@ function buildWhere(table, req) {
 
   const q = req.query;
 
-  // ----- equality filters (eq_col=value) -----
+  // ----- equality filters (eq_col=value and PostgREST col=eq.value) -----
   for (const [key, value] of Object.entries(q)) {
     const eqMatch = /^eq_(.+)$/.exec(key);
     const inMatch = /^in_(.+)$/.exec(key);
@@ -90,6 +90,10 @@ function buildWhere(table, req) {
     const gtMatch = /^gt_(.+)$/.exec(key);
     const ltMatch = /^lt_(.+)$/.exec(key);
     const isMatch = /^is_(.+)$/.exec(key);
+    // PostgREST: key is "col" and value is "eq.value" / "in.(a,b)" / "is.null"
+    const postgMatch = typeof value === 'string'
+      ? /^(eq|neq|gt|gte|lt|lte|like|ilike|is|in)\.(.*)$/i.exec(value)
+      : null;
     if (eqMatch) {
       assertAllowedColumn(table, eqMatch[1]);
       clauses.push(`${eqMatch[1]} = ?`);
@@ -118,6 +122,51 @@ function buildWhere(table, req) {
       assertAllowedColumn(table, ltMatch[1]);
       clauses.push(`${ltMatch[1]} < ?`);
       params.push(value);
+    } else if (postgMatch) {
+      const col = key;
+      const op = postgMatch[1].toLowerCase();
+      assertAllowedColumn(table, col);
+      const raw = postgMatch[2];
+      if (op === 'eq') {
+        clauses.push(`${col} = ?`);
+        params.push(raw);
+      } else if (op === 'neq') {
+        clauses.push(`${col} <> ?`);
+        params.push(raw);
+      } else if (op === 'gt') {
+        clauses.push(`${col} > ?`);
+        params.push(raw);
+      } else if (op === 'gte') {
+        clauses.push(`${col} >= ?`);
+        params.push(raw);
+      } else if (op === 'lt') {
+        clauses.push(`${col} < ?`);
+        params.push(raw);
+      } else if (op === 'lte') {
+        clauses.push(`${col} <= ?`);
+        params.push(raw);
+      } else if (op === 'like' || op === 'ilike') {
+        clauses.push(`${col} LIKE ?`);
+        params.push(raw);
+      } else if (op === 'is') {
+        if (raw === 'null') clauses.push(`${col} IS NULL`);
+        else if (raw === 'true') clauses.push(`${col} IS NOT NULL`);
+        else if (raw === 'false') clauses.push(`${col} IS NOT NULL`);
+        else clauses.push(`${col} = ?`);
+        if (raw !== 'null' && raw !== 'true' && raw !== 'false') params.push(raw);
+      } else if (op === 'in') {
+        const list = String(raw)
+          .replace(/^\(/, '')
+          .replace(/\)$/, '')
+          .split(',')
+          .map((s) => s.trim().replace(/^"|"$/g, ''))
+          .filter((s) => s.length > 0);
+        if (list.length === 0 || list.length > 1000) {
+          throw new BadRequestError('Invalid filter: too many values');
+        }
+        clauses.push(`${col} IN (${list.map(() => '?').join(',')})`);
+        params.push(...list);
+      }
     }
   }
 
@@ -154,6 +203,25 @@ function buildWhere(table, req) {
   return { clauses, params };
 }
 
+/** Split a select list on commas that are not inside parentheses. */
+function splitSelectParts(selectParam) {
+  const parts = [];
+  let current = '';
+  let depth = 0;
+  for (const ch of String(selectParam)) {
+    if (ch === '(') depth += 1;
+    else if (ch === ')') depth = Math.max(0, depth - 1);
+    if (ch === ',' && depth === 0) {
+      parts.push(current);
+      current = '';
+      continue;
+    }
+    current += ch;
+  }
+  parts.push(current);
+  return parts.map((p) => p.trim()).filter((p) => p.length > 0);
+}
+
 /** Column projection. Support "*" and "col" lists; '*' inside "*, child(*)". */
 function buildSelectExpressions(table, selectParam) {
   if (!selectParam) {
@@ -161,11 +229,16 @@ function buildSelectExpressions(table, selectParam) {
   }
   const relations = [];
   const columns = [];
-  for (const rawPart of String(selectParam).split(',')) {
-    const part = rawPart.trim();
-    const emb = /^([a-z_]+)\(\*(?:\))?$/i.exec(part);
+  for (const part of splitSelectParts(selectParam)) {
+    // Child embed: issues(*)  or parent embed: subjects(subject_name, color_tag)
+    const emb = /^([a-z_]+)\((.+)\)$/i.exec(part);
     if (emb && EMBEDDED_RELATIONS[table]?.[emb[1]]) {
-      relations.push(EMBEDDED_RELATIONS[table][emb[1]]);
+      const meta = EMBEDDED_RELATIONS[table][emb[1]];
+      const inner = emb[2].trim();
+      const parentCols = meta.parentTable && inner && inner !== '*'
+        ? inner.split(',').map((c) => c.trim()).filter(Boolean)
+        : null;
+      relations.push({ ...meta, embed: emb[1], parentColumns: parentCols });
     } else {
       columns.push(part);
     }
@@ -173,21 +246,64 @@ function buildSelectExpressions(table, selectParam) {
   return { columns, relations };
 }
 
-function projectRows(table, rows, columns) {
+function projectRows(table, rows, columns, relations = []) {
   if (!columns.includes(SELECT_ALL)) {
     const cols = new Set(columns);
-    return rows.map((row) => Object.fromEntries(Object.entries(row).filter(([k]) => cols.has(k))));
+    // Parent embeds are nested under their embed key, not top-level columns.
+    for (const rel of relations) {
+      if (rel.parentTable && rel.embed) cols.add(rel.embed);
+    }
+      return rows.map((row) => {
+      const out = {};
+      for (const [k, v] of Object.entries(row)) {
+        if (cols.has(k)) out[k] = v;
+      }
+      // Parent embeds live under their embed key.
+      for (const rel of relations) {
+        if (rel.parentTable && rel.embed && rel.embed in row) {
+          out[rel.embed] = row[rel.embed];
+        }
+      }
+      return out;
+    });
   }
   return rows;
 }
 
 function attachRelations(table, rows, relations, req) {
   for (const rel of relations) {
+    // Parent embed (e.g. case_digests → subjects(subject_name)): many-to-one.
+    if (rel.parentTable) {
+      const fk = rel.fk;
+      const ids = [...new Set(rows.map((r) => r[fk]).filter((v) => v != null))];
+      if (ids.length === 0) {
+        for (const row of rows) row[rel.embed] = null;
+        continue;
+      }
+      const placeholders = ids.map(() => '?').join(',');
+      let sql = `SELECT * FROM ${rel.parentTable} WHERE id IN (${placeholders})`;
+      const sqlParams = [...ids];
+      // User-owned parents (subjects, digests, …) are scoped to the caller.
+      if (!isAdmin(req.user) && USER_OWNED_TABLES.includes(rel.parentTable)) {
+        sql += ' AND user_id = ?';
+        sqlParams.push(req.user.id);
+      }
+      const parents = db.prepare(sql).all(...sqlParams);
+      const byId = new Map(parents.map((p) => [p.id, serializeRow(rel.parentTable, p)]));
+      const project = rel.parentColumns && rel.parentColumns.length
+        ? (p) => Object.fromEntries(rel.parentColumns.filter((c) => c in p).map((c) => [c, p[c]]))
+        : (p) => p;
+      for (const row of rows) {
+        const parent = row[fk] != null ? byId.get(row[fk]) : null;
+        row[rel.embed] = parent ? project(parent) : null;
+      }
+      continue;
+    }
+
+    // Child embed (e.g. case_digests → case_digest_issues(*))
     const { childTable, fk } = rel;
     const parentIds = rows.map((r) => r.id);
     if (parentIds.length === 0) continue;
-    // Only return child rows whose parent belongs to the caller
-    // (super admins skip the ownership join since they can see every parent).
     const placeholders = parentIds.map(() => '?').join(',');
     let sql = `SELECT c.* FROM ${childTable} c JOIN ${table} p ON p.id = c.${fk} ` +
       `WHERE c.${fk} IN (${placeholders})`;
@@ -211,15 +327,36 @@ function attachRelations(table, rows, relations, req) {
 function applyOrderAndLimit(sql, req, table) {
   let out = sql;
   if (req.query.order) {
-    const orderCol = String(req.query.order);
-    assertAllowedColumn(table, orderCol);
+    // Local style: order=col (+ ascending=false)
+    // PostgREST/supabase-js: order=col.desc.nullslast (repeated params allowed)
+    const orderParams = Array.isArray(req.query.order)
+      ? req.query.order
+      : [String(req.query.order)];
     const allowedCols = TABLE_COLUMNS[table] || [];
-    const trustedOrderCol = allowedCols.find((c) => c === orderCol);
-    if (!trustedOrderCol) throw new BadRequestError('Unknown column', '400');
-    const dir = req.query.ascending === 'false' ? 'DESC' : 'ASC';
-    const numericCols = new Set(['sort_order', 'estimated_duration', 'leitner_box', 'review_count', 'file_size']);
-    const orderExpr = numericCols.has(trustedOrderCol) ? trustedOrderCol : `${trustedOrderCol} COLLATE NOCASE`;
-    out += ` ORDER BY ${orderExpr} ${dir}, created_at ASC`;
+    const numericCols = new Set([
+      'sort_order',
+      'estimated_duration',
+      'leitner_box',
+      'review_count',
+      'file_size',
+    ]);
+    const parts = [];
+    for (const raw of orderParams) {
+      const segments = String(raw).split('.');
+      const orderCol = segments[0];
+      assertAllowedColumn(table, orderCol);
+      const trustedOrderCol = allowedCols.find((c) => c === orderCol);
+      if (!trustedOrderCol) throw new BadRequestError('Unknown column', '400');
+      let dir = 'ASC';
+      if (segments.includes('desc')) dir = 'DESC';
+      else if (segments.includes('asc')) dir = 'ASC';
+      else if (req.query.ascending === 'false') dir = 'DESC';
+      const orderExpr = numericCols.has(trustedOrderCol)
+        ? trustedOrderCol
+        : `${trustedOrderCol} COLLATE NOCASE`;
+      parts.push(`${orderExpr} ${dir}`);
+    }
+    out += ` ORDER BY ${parts.join(', ')}, created_at ASC`;
   }
   if (req.query.limit !== undefined) {
     const limitRaw = parseInt(req.query.limit, 10);
@@ -376,7 +513,16 @@ tablesRouter.get('/:table', (req, res) => {
   if (relations.length) {
     rows = attachRelations(trustedTable, rows, relations, req);
   }
-  const projected = projectRows(trustedTable, rows, columns).map((r) => serializeRow(trustedTable, r));
+  const projected = projectRows(trustedTable, rows, columns, relations).map((r) => serializeRow(trustedTable, r));
+
+  // Role rows: join role_permissions.modules for the admin UI.
+  if (trustedTable === 'roles') {
+    const perm = db.prepare('SELECT module FROM role_permissions WHERE role_id = ?');
+    for (const row of projected) {
+      row.modules = perm.all(row.id).map((p) => p.module);
+      row.is_system = !!row.is_system;
+    }
+  }
 
   const single = req.query.single === 'true';
   if (single) {

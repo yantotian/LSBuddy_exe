@@ -101,9 +101,11 @@ storageRouter.post('/:bucket', upload.single('file'), multerErrorHandler, (req, 
   }
 
   // H1: namespace every object under the caller's own id to eliminate cross-user overwrite/oracle.
-  const requested = String(req.query.path || req.file.originalname || 'file');
-  const safeRequested = requested.replace(/\\/g, '/').replace(/^\.\/+/, '');
-  const namespaced = safeRequested.startsWith(`${req.user.id}/`) ? safeRequested : `${req.user.id}/${safeRequested.split('/').pop() || 'file'}`;
+    const requested = String(req.query.path || req.file.originalname || 'file');
+    const safeRequested = requested.replace(/\\/g, '/').replace(/^\.\/+/, '');
+    const namespaced = safeRequested.startsWith(`${req.user.id}/`)
+      ? safeRequested
+      : `${req.user.id}/${safeRequested.includes('/') ? safeRequested : safeRequested.split('/').pop() || 'file'}`;
 
   const resolved = resolveObjectPath(bucket, namespaced);
   if (!resolved) {

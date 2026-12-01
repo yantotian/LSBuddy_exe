@@ -27,8 +27,28 @@ import { version as packageVersion } from '../../package.json';
 
 const STORAGE_KEY = 'lexstudious.auth.session';
 
-export const SUPABASE_URL: string =
-  (import.meta.env?.VITE_SUPABASE_URL as string | undefined) || 'https://cgctdenofvpluamhfqjv.supabase.co';
+/**
+ * Base URL for supabase-js.
+ * - VITE_SUPABASE_URL: absolute URL (GitHub Pages → hosted Supabase; Fedora → same origin)
+ * - VITE_API_BASE_URL: absolute or relative URL for the Express backend only
+ * - Empty/missing → same origin (Fedora Server single-process deployment)
+ *
+ * supabase-js rejects relative URLs, so empty becomes location.origin in the
+ * browser and http://127.0.0.1:7777 during SSR/tests.
+ */
+function resolveBaseUrl(): string {
+  const explicit =
+    (import.meta.env?.VITE_SUPABASE_URL as string | undefined)?.trim() ||
+    (import.meta.env?.VITE_API_BASE_URL as string | undefined)?.trim() ||
+    '';
+  if (explicit) return explicit.replace(/\/+$/, '');
+  if (typeof window !== 'undefined' && window.location?.origin) {
+    return window.location.origin;
+  }
+  return 'http://127.0.0.1:7777';
+}
+
+export const SUPABASE_URL: string = resolveBaseUrl();
 
 export const SUPABASE_PUBLISHABLE_KEY: string =
   (import.meta.env?.VITE_SUPABASE_PUBLISHABLE_KEY as string | undefined) ||
@@ -96,7 +116,8 @@ export async function fetchVersionInfo(): Promise<VersionInfo | null> {
 
 function resolveUrl(path: string): string {
   if (/^https?:\/\//i.test(path)) return path;
-  return `${SUPABASE_URL}${path.startsWith('/') ? path : `/${path}`}`;
+  const base = SUPABASE_URL || '';
+  return `${base}${path.startsWith('/') ? path : `/${path}`}`;
 }
 
 export interface User {
@@ -212,8 +233,8 @@ client.auth.onAuthStateChange((event, session) => {
     : event === 'SIGNED_IN' ? 'SIGNED_IN' :
     event === 'SIGNED_OUT' ? 'SIGNED_OUT' :
     event === 'USER_UPDATED' ? 'USER_UPDATED' :
-    'TOKEN_REFRESHED' ? 'TOKEN_REFRESHED' :
-    'INITIAL_SESSION';
+    event === 'INITIAL_SESSION' ? 'INITIAL_SESSION' :
+    'TOKEN_REFRESHED';
   emitAuthEvent(mapped, currentSession);
 });
 

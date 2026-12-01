@@ -16,6 +16,8 @@ services:
       # HOST is the in-container bind address (must be 0.0.0.0 for port forwarding);
       # external exposure is controlled by the 127.0.0.1 bind above.
       HOST: "0.0.0.0"
+      # Host storage directory (/etc/srv on Fedora) mounted at /data
+      DATA_DIR: /data
       JWT_SECRET: "${JWT_SECRET:-}"
       PUBLIC_SERVER_ORIGIN: "${PUBLIC_SERVER_ORIGIN:-http://localhost:7777}"
       TRUST_PROXY: "${TRUST_PROXY:-false}"
@@ -25,8 +27,8 @@ services:
       JURIS_API_BASE_URL: "https://juris.ph/api/v1"
       JURIS_QDRANT_BASE_URL: "https://juris.ph/api/qdrant"
     volumes:
-      # SQLite DB, uploaded files, auto-generated JWT secret
-      - lexstudious-data:/app/server/data
+      # Host path /etc/srv holds SQLite DB, uploaded files, auto-generated JWT secret
+      - /etc/srv:/data
     healthcheck:
       test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:'+(process.env.PORT||7777)+'/api/health').then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))"]
       interval: 30s
@@ -45,7 +47,3 @@ services:
       options:
         max-size: "10m"
         max-file: "3"
-
-volumes:
-  lexstudious-data:
-    driver: local
