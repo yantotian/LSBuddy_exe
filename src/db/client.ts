@@ -56,6 +56,18 @@ export const SUPABASE_PUBLISHABLE_KEY: string =
 
 export const API_BASE_URL = SUPABASE_URL;
 
+const JURIS_API_BASE_URL: string =
+  (import.meta.env?.VITE_JURIS_API_BASE_URL as string | undefined)?.trim()?.replace(/\/+$/, '') ||
+  'https://juris.ph/api/v1';
+const JURIS_QDRANT_BASE_URL: string =
+  (import.meta.env?.VITE_JURIS_QDRANT_BASE_URL as string | undefined)?.trim()?.replace(/\/+$/, '') ||
+  'https://juris.ph/api/qdrant';
+
+/** Hosted Supabase has no custom /api/juris or /api/qdrant Express routes. */
+function usesHostedSupabase(): boolean {
+  return /\.supabase\.co$/i.test(new URL(SUPABASE_URL).hostname);
+}
+
 const client = createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, {
   auth: {
     storageKey: STORAGE_KEY,
@@ -118,6 +130,17 @@ function resolveUrl(path: string): string {
   if (/^https?:\/\//i.test(path)) return path;
   const base = SUPABASE_URL || '';
   return `${base}${path.startsWith('/') ? path : `/${path}`}`;
+}
+
+function jurisDirectUrl(path: string): string | null {
+  if (!usesHostedSupabase()) return null;
+  if (path.startsWith('/api/juris/')) {
+    return `${JURIS_API_BASE_URL}/${path.slice('/api/juris/'.length)}`;
+  }
+  if (path.startsWith('/api/qdrant/')) {
+    return `${JURIS_QDRANT_BASE_URL}/${path.slice('/api/qdrant/'.length)}`;
+  }
+  return null;
 }
 
 export interface User {
@@ -281,9 +304,10 @@ export async function request(path: string, init: RequestInit = {}): Promise<{ r
     const body = { data: { activated: true, mode: 'hosted' } };
     return { res: jsonResponse(body), body };
   }
-  const url = resolveUrl(path);
+  const directJurisUrl = jurisDirectUrl(path);
+  const url = directJurisUrl ?? resolveUrl(path);
   const headers = new Headers(init.headers);
-  if (path.startsWith('/api/') && !headers.has('Authorization')) {
+  if (!directJurisUrl && path.startsWith('/api/') && !headers.has('Authorization')) {
     try {
       const { data } = await auth.getSession();
       if (data.session?.access_token) {

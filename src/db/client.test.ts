@@ -145,4 +145,40 @@ describe('db client requests', () => {
     expect(getSession).not.toHaveBeenCalled();
     getSession.mockRestore();
   });
+
+  it('calls juris.ph directly when using hosted Supabase', async () => {
+    vi.resetModules();
+    vi.stubEnv('VITE_SUPABASE_URL', 'https://cgctdenofvpluamhfqjv.supabase.co');
+    const { request: hostedRequest } = await import('./client');
+    mocks.fetchMock.mockResolvedValue({ ok: true, json: async () => ({ items: [] }) } as any);
+
+    await hostedRequest('/api/juris/search?dataset=jurisprudence&q=privacy&limit=1');
+
+    expect(String(mocks.fetchMock.mock.calls[0][0])).toBe(
+      'https://juris.ph/api/v1/search?dataset=jurisprudence&q=privacy&limit=1'
+    );
+    const init = mocks.fetchMock.mock.calls[0][1] as RequestInit;
+    expect(new Headers(init.headers).get('Authorization')).toBeNull();
+    vi.unstubAllEnvs();
+  });
+
+  it('calls juris qdrant directly when using hosted Supabase', async () => {
+    vi.resetModules();
+    vi.stubEnv('VITE_SUPABASE_URL', 'https://cgctdenofvpluamhfqjv.supabase.co');
+    const { request: hostedRequest } = await import('./client');
+    mocks.fetchMock.mockResolvedValue({ ok: true, json: async () => ({ result: [] }) } as any);
+
+    await hostedRequest('/api/qdrant/juris-decisions/retrieve', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ids: ['x'], with_payload: true }),
+    });
+
+    expect(String(mocks.fetchMock.mock.calls[0][0])).toBe(
+      'https://juris.ph/api/qdrant/juris-decisions/retrieve'
+    );
+    const init = mocks.fetchMock.mock.calls[0][1] as RequestInit;
+    expect(new Headers(init.headers).get('Content-Type')).toBe('application/json');
+    vi.unstubAllEnvs();
+  });
 });
