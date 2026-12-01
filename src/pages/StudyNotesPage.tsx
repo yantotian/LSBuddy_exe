@@ -151,8 +151,20 @@ export default function StudyNotesPage() {
   };
 
   const handlePrintNote = () => {
-    setNoteExpanded(false);
-    window.setTimeout(() => window.print(), 50);
+    if (!activeNote) return;
+    const doPrint = () => {
+      window.requestAnimationFrame(() => {
+        window.requestAnimationFrame(() => {
+          window.print();
+        });
+      });
+    };
+    if (noteExpanded) {
+      setNoteExpanded(false);
+      window.setTimeout(doPrint, 150);
+    } else {
+      doPrint();
+    }
   };
 
   const handleExportNote = () => {
