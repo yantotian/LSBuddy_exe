@@ -304,11 +304,8 @@
     width: 100% !important;
     max-width: 100% !important;
     position: static !important;
-    break-before: page;
-  }
-
-  .study-note-isolated-print:first-child {
-    break-before: auto;
+    break-before: auto !important;
+    page-break-before: auto !important;
   }
 
   .study-note-content.ql-editor,
