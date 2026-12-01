@@ -4,6 +4,8 @@ import {
   Download,
   Edit2,
   GripVertical,
+  LayoutGrid,
+  List,
   Maximize2,
   Minimize2,
   Plus,
@@ -30,6 +32,20 @@ import { useAuth } from '@/contexts/AuthContext';
 import { fetchSubjects, supabase } from '@/db/client';
 import type { CaseDigest, StudyNote, Subject } from '@/types/database';
 import { exportNoteAsMarkdown } from '@/utils/noteExport';
+
+type NoteViewMode = 'list' | 'grid';
+
+const NOTE_VIEW_MODE_KEY = 'lexstudious.studyNotes.viewMode';
+
+function readNoteViewMode(): NoteViewMode {
+  try {
+    return typeof localStorage !== 'undefined' && localStorage.getItem(NOTE_VIEW_MODE_KEY) === 'grid'
+      ? 'grid'
+      : 'list';
+  } catch {
+    return 'list';
+  }
+}
 
 const noteContentHtml = (value: string | null | undefined) => {
   const raw = value ?? '';
@@ -99,9 +115,45 @@ export default function StudyNotesPage() {
   const [dragOverNoteId, setDragOverNoteId] = useState<string | null>(null);
   const [reorderBusy, setReorderBusy] = useState(false);
   const [noteExpanded, setNoteExpanded] = useState(false);
+  const [viewMode, setViewMode] = useState<NoteViewMode>(readNoteViewMode);
   const keepExpandedRef = useRef(false);
   const expandedContentRef = useRef<HTMLDivElement | null>(null);
   const touchStartXRef = useRef<number | null>(null);
+  const autoOpenedNoteIdRef = useRef<string | null>(null);
+
+  const changeViewMode = (mode: NoteViewMode) => {
+    setViewMode(mode);
+    setNoteExpanded(false);
+    try {
+      localStorage.setItem(NOTE_VIEW_MODE_KEY, mode);
+    } catch {}
+  };
+
+  const syncActiveNoteIdParam = (id: string) => {
+    if (!noteIdParam) return;
+    setSearchParams(
+      (prev) => {
+        const params = new URLSearchParams(prev);
+        params.set('id', id);
+        return params;
+      },
+      { replace: true }
+    );
+  };
+
+  const openExpandedNote = (note: StudyNote) => {
+    if (activeNote?.id !== note.id) keepExpandedRef.current = true;
+    setActiveNote(note);
+    setNoteExpanded(true);
+    const noteSubject = note.subject_id || 'all';
+    if (noteSubject !== selectedSubject) setSelectedSubject(noteSubject);
+    syncActiveNoteIdParam(note.id);
+  };
+
+  const handlePrintNote = () => {
+    setNoteExpanded(false);
+    window.setTimeout(() => window.print(), 50);
+  };
 
   const handleExportNote = () => {
     if (!activeNote) return;
@@ -327,16 +379,7 @@ export default function StudyNotesPage() {
     if (!next) return;
     keepExpandedRef.current = true;
     setActiveNote(next);
-    if (noteIdParam) {
-      setSearchParams(
-        (prev) => {
-          const params = new URLSearchParams(prev);
-          params.set('id', next.id);
-          return params;
-        },
-        { replace: true }
-      );
-    }
+    syncActiveNoteIdParam(next.id);
   };
 
   const handleExpandedTouchStart = (e: React.TouchEvent<HTMLDivElement>) => {
@@ -376,6 +419,18 @@ export default function StudyNotesPage() {
       return filteredNotes[0];
     });
   }, [notes, selectedSubject, searchQuery, noteIdParam, loading]);
+
+  useEffect(() => {
+    autoOpenedNoteIdRef.current = null;
+  }, [noteIdParam]);
+
+  useEffect(() => {
+    if (viewMode !== 'grid' || !noteIdParam || loading) return;
+    const target = notes.find((n) => n.id === noteIdParam);
+    if (!target || autoOpenedNoteIdRef.current === noteIdParam) return;
+    autoOpenedNoteIdRef.current = noteIdParam;
+    openExpandedNote(target);
+  }, [viewMode, noteIdParam, notes, loading]);
 
   const persistSubjectOrder = async (_subjectKey: string, orderedIds: string[]) => {
     if (reorderBusy) return;
@@ -440,6 +495,37 @@ export default function StudyNotesPage() {
     await persistSubjectOrder(sKey, finalIds);
   };
 
+  const noteDragProps = (note: StudyNote) => ({
+    draggable: !reorderBusy,
+    onDragStart: (e: React.DragEvent<HTMLDivElement>) => {
+      if (reorderBusy) return;
+      setDraggingNoteId(note.id);
+      e.dataTransfer.effectAllowed = 'move';
+      e.dataTransfer.setData('text/plain', note.id);
+    },
+    onDragOver: (e: React.DragEvent<HTMLDivElement>) => {
+      e.preventDefault();
+      if (draggingNoteId && dragOverNoteId !== note.id) setDragOverNoteId(note.id);
+    },
+    onDragEnter: (e: React.DragEvent<HTMLDivElement>) => {
+      e.preventDefault();
+      if (draggingNoteId) setDragOverNoteId(note.id);
+    },
+    onDragLeave: (e: React.DragEvent<HTMLDivElement>) => {
+      const related = e.relatedTarget as Node | null;
+      if (related && (e.currentTarget as Node).contains(related)) return;
+      setDragOverNoteId((id) => (id === note.id ? null : id));
+    },
+    onDrop: (e: React.DragEvent<HTMLDivElement>) => {
+      e.preventDefault();
+      void handleDropOnNote(note.id);
+    },
+    onDragEnd: () => {
+      setDraggingNoteId(null);
+      setDragOverNoteId(null);
+    },
+  });
+
   return (
     <div className="space-y-6 max-w-7xl mx-auto pb-12 print:p-0 print:m-0 print:w-full">
       {/* Header - Hidden during print */}
@@ -488,16 +574,225 @@ export default function StudyNotesPage() {
             ))}
           </SelectContent>
         </Select>
+        <div className="flex items-center gap-1 self-start sm:self-auto rounded-md border border-border p-1" role="group" aria-label="Notes layout">
+          <Button
+            type="button"
+            size="sm"
+            variant={viewMode === 'list' ? 'secondary' : 'ghost'}
+            aria-pressed={viewMode === 'list'}
+            aria-label="List view"
+            title="List view"
+            onClick={() => changeViewMode('list')}
+            className="h-8 px-2.5"
+          >
+            <List className="h-4 w-4" />
+            <span className="hidden sm:inline">List</span>
+          </Button>
+          <Button
+            type="button"
+            size="sm"
+            variant={viewMode === 'grid' ? 'secondary' : 'ghost'}
+            aria-pressed={viewMode === 'grid'}
+            aria-label="Grid view"
+            title="Grid view"
+            onClick={() => changeViewMode('grid')}
+            className="h-8 px-2.5"
+          >
+            <LayoutGrid className="h-4 w-4" />
+            <span className="hidden sm:inline">Grid</span>
+          </Button>
+        </div>
       </div>
 
-      {/* Main Dual-Pane Layout */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-        {/* Left Column: Note List - Hidden during print */}
-        <div className="lg:col-span-5 space-y-3 print:hidden">
+      {viewMode === 'list' ? (
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+          <div className="lg:col-span-5 space-y-3 print:hidden">
+            {loading ? (
+              <div className="space-y-3">
+                {[1, 2, 3].map((n) => (
+                  <Card key={n} className="animate-pulse h-28 bg-muted/30" />
+                ))}
+              </div>
+            ) : filteredNotes.length === 0 ? (
+              <EmptyState
+                iconType="notes"
+                title="No study notes found"
+                description={
+                  searchQuery || selectedSubject !== 'all'
+                    ? 'No notes matched your search query or subject filter.'
+                    : 'Capture lecture doctrines, statutory codal cross-references, and exam memory aids.'
+                }
+                actionLabel="Add Study Note"
+                onAction={handleOpenCreate}
+              />
+            ) : (
+              groupedNotes.map((group) => (
+                <div key={group.key} className="space-y-2">
+                  <div className="flex items-center gap-2 px-1 pt-1">
+                    <Badge variant="outline" className="text-[10px] font-mono border-l-2 pl-1.5" style={{ borderLeftColor: group.color || '#8B1E1E' }}>
+                      {group.label}
+                    </Badge>
+                    <span className="text-[10px] text-muted-foreground">{group.notes.length} note{group.notes.length === 1 ? '' : 's'}</span>
+                    <span className="text-[10px] text-muted-foreground/70">drag to reorder within subject</span>
+                  </div>
+                  {group.notes.map((note) => {
+                    const isSelected = activeNote?.id === note.id;
+                    const isDragOver = dragOverNoteId === note.id;
+                    return (
+                      <Card
+                        key={note.id}
+                        {...noteDragProps(note)}
+                        className={`transition-all border-border hover:shadow-xs ${isSelected ? 'ring-2 ring-primary border-primary bg-card' : 'bg-card/70'} ${isDragOver ? 'ring-2 ring-accent' : ''} ${draggingNoteId === note.id ? 'opacity-50' : ''} ${reorderBusy ? 'cursor-default' : 'cursor-grab active:cursor-grabbing'}`}
+                        onClick={() => {
+                          setActiveNote(note);
+                          const noteSubject = note.subject_id || 'all';
+                          if (noteSubject !== selectedSubject) setSelectedSubject(noteSubject);
+                        }}
+                      >
+                        <CardHeader className="py-3 px-4">
+                          <div className="flex items-start justify-between gap-2">
+                            <div className="flex items-start gap-2 flex-1 min-w-0">
+                              <GripVertical className="h-4 w-4 mt-0.5 text-muted-foreground/60 shrink-0" />
+                              <div className="space-y-0.5 flex-1 min-w-0">
+                                <CardTitle className="font-serif text-base line-clamp-1">{note.title}</CardTitle>
+                              </div>
+                            </div>
+                            <span className="text-[10px] font-mono text-muted-foreground shrink-0">{new Date(note.updated_at).toLocaleDateString()}</span>
+                          </div>
+                        </CardHeader>
+                        <CardContent className="py-0 px-4 pb-3 text-xs text-muted-foreground">
+                          <NoteContent value={note.content} preview />
+                          {note.tags && note.tags.length > 0 && (
+                            <div className="flex flex-wrap gap-1 mt-2">
+                              {note.tags.map((t) => (
+                                <span key={t} className="text-[10px] bg-muted px-1.5 py-0.5 rounded">#{t}</span>
+                              ))}
+                            </div>
+                          )}
+                        </CardContent>
+                      </Card>
+                    );
+                  })}
+                </div>
+              ))
+            )}
+          </div>
+
+          <div className="lg:col-span-7 print:col-span-12 print:w-full print:block">
+            {activeNote ? (
+              <Card className="border-border sticky top-20 shadow-xs print:static print:border-none print:shadow-none print:p-0 study-note-isolated-print">
+                <CardHeader className="border-b border-border/70 pb-4 print:pb-2 print:border-b-2 print:border-black">
+                  <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+                    {activeNote.subjects && (
+                      <Badge variant="outline" className="font-mono text-xs min-w-0 max-w-full whitespace-normal break-words print:border-black print:text-black">
+                        {activeNote.subjects.subject_name}
+                      </Badge>
+                    )}
+
+                    <div className="ml-auto flex items-center gap-1 shrink-0 print:hidden">
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        onClick={() => setNoteExpanded((prev) => !prev)}
+                        className="text-xs h-8"
+                        title="Expand screen size"
+                        aria-label="Expand fullscreen view"
+                        data-testid="expand-note-view"
+                      >
+                        {noteExpanded ? (
+                          <>
+                            <Minimize2 className="h-3.5 w-3.5 mr-1" />
+                            Collapse
+                          </>
+                        ) : (
+                          <>
+                            <Maximize2 className="h-3.5 w-3.5 mr-1" />
+                            Expand
+                          </>
+                        )}
+                      </Button>
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        onClick={handleExportNote}
+                        disabled={exportingNote}
+                        className="text-xs h-8"
+                        title="Download note as Markdown"
+                      >
+                        <Download className="h-3.5 w-3.5 mr-1 text-accent" />
+                        Download .md
+                      </Button>
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        onClick={() => window.print()}
+                        className="text-xs h-8"
+                        title="Print Note (Isolated Print View)"
+                      >
+                        <Printer className="h-3.5 w-3.5 mr-1" />
+                        Print Note
+                      </Button>
+                      <Button
+                        variant="ghost"
+                        size="icon"
+                        onClick={() => handleOpenEdit(activeNote)}
+                        className="h-8 w-8 text-muted-foreground hover:text-foreground"
+                        title="Edit Note"
+                      >
+                        <Edit2 className="h-4 w-4" />
+                      </Button>
+                      <Button
+                        variant="ghost"
+                        size="icon"
+                        onClick={() => setDeleteNoteId(activeNote.id)}
+                        className="h-8 w-8 text-muted-foreground hover:text-destructive"
+                        title="Delete Note"
+                      >
+                        <Trash2 className="h-4 w-4" />
+                      </Button>
+                    </div>
+
+                    <div className="w-full min-w-0 space-y-1">
+                      <CardTitle className="font-semibold min-w-0 break-words font-serif text-2xl tracking-tight print:text-2xl print:text-black">
+                        {activeNote.title}
+                      </CardTitle>
+                      <div className="text-xs font-mono text-muted-foreground print:text-black/70 flex flex-wrap items-center gap-x-3 gap-y-0.5">
+                        <span>Last updated: {new Date(activeNote.updated_at).toLocaleDateString()}</span>
+                        {activeNote.case_digests && (
+                          <span>&bull; Linked Case: {activeNote.case_digests.case_title}</span>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                </CardHeader>
+                <CardContent className="p-6 print:p-0 print:pt-4">
+                  <NoteContent value={activeNote.content} />
+
+                  {activeNote.tags && activeNote.tags.length > 0 && (
+                    <div className="mt-8 pt-4 border-t border-border print:border-black/30 flex flex-wrap gap-1.5">
+                      {activeNote.tags.map((t) => (
+                        <Badge key={t} variant="secondary" className="text-xs print:border print:border-black print:text-black print:bg-white">
+                          <Tag className="h-3 w-3 mr-1" />
+                          {t}
+                        </Badge>
+                      ))}
+                    </div>
+                  )}
+                </CardContent>
+              </Card>
+            ) : (
+              <Card className="p-12 text-center border-dashed print:hidden">
+                <p className="text-sm text-muted-foreground">Select a note to read or edit its contents.</p>
+              </Card>
+            )}
+          </div>
+        </div>
+      ) : (
+        <div className="space-y-4 print:hidden">
           {loading ? (
-            <div className="space-y-3">
-              {[1, 2, 3].map((n) => (
-                <Card key={n} className="animate-pulse h-28 bg-muted/30" />
+            <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
+              {[1, 2, 3, 4, 5, 6].map((n) => (
+                <Card key={n} className="animate-pulse h-52 bg-muted/30" />
               ))}
             </div>
           ) : filteredNotes.length === 0 ? (
@@ -514,189 +809,95 @@ export default function StudyNotesPage() {
             />
           ) : (
             groupedNotes.map((group) => (
-              <div key={group.key} className="space-y-2">
+              <section key={group.key} className="space-y-3">
                 <div className="flex items-center gap-2 px-1 pt-1">
                   <Badge variant="outline" className="text-[10px] font-mono border-l-2 pl-1.5" style={{ borderLeftColor: group.color || '#8B1E1E' }}>
                     {group.label}
                   </Badge>
                   <span className="text-[10px] text-muted-foreground">{group.notes.length} note{group.notes.length === 1 ? '' : 's'}</span>
-                  <span className="text-[10px] text-muted-foreground/70">drag to reorder within subject</span>
+                  <span className="text-[10px] text-muted-foreground/70">click a tile to expand • drag to reorder</span>
                 </div>
-                {group.notes.map((note) => {
-                  const isSelected = activeNote?.id === note.id;
-                  const isDragOver = dragOverNoteId === note.id;
-                  return (
-                    <Card
-                      key={note.id}
-                      draggable={!reorderBusy}
-                      onDragStart={(e) => {
-                        if (reorderBusy) return;
-                        setDraggingNoteId(note.id);
-                        e.dataTransfer.effectAllowed = 'move';
-                        e.dataTransfer.setData('text/plain', note.id);
-                      }}
-                      onDragOver={(e) => {
-                        e.preventDefault();
-                        if (draggingNoteId && dragOverNoteId !== note.id) setDragOverNoteId(note.id);
-                      }}
-                      onDragEnter={(e) => {
-                        e.preventDefault();
-                        if (draggingNoteId) setDragOverNoteId(note.id);
-                      }}
-                      onDragLeave={(e) => {
-                        const related = e.relatedTarget as Node | null;
-                        if (related && (e.currentTarget as Node).contains(related)) return;
-                        setDragOverNoteId((id) => (id === note.id ? null : id));
-                      }}
-                      onDrop={(e) => { e.preventDefault(); void handleDropOnNote(note.id); }}
-                      onDragEnd={() => { setDraggingNoteId(null); setDragOverNoteId(null); }}
-                      className={`transition-all border-border hover:shadow-xs ${isSelected ? 'ring-2 ring-primary border-primary bg-card' : 'bg-card/70'} ${isDragOver ? 'ring-2 ring-accent' : ''} ${draggingNoteId === note.id ? 'opacity-50' : ''} ${reorderBusy ? 'cursor-default' : 'cursor-grab active:cursor-grabbing'}`}
-                      onClick={() => {
-                        setActiveNote(note);
-                        const noteSubject = note.subject_id || 'all';
-                        if (noteSubject !== selectedSubject) setSelectedSubject(noteSubject);
-                      }}
-                    >
-                      <CardHeader className="py-3 px-4">
-                        <div className="flex items-start justify-between gap-2">
-                          <div className="flex items-start gap-2 flex-1 min-w-0">
-                            <GripVertical className="h-4 w-4 mt-0.5 text-muted-foreground/60 shrink-0" />
-                            <div className="space-y-0.5 flex-1 min-w-0">
-                              <CardTitle className="font-serif text-base line-clamp-1">{note.title}</CardTitle>
+                <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
+                  {group.notes.map((note) => {
+                    const isDragOver = dragOverNoteId === note.id;
+                    const isSelected = activeNote?.id === note.id;
+                    return (
+                      <Card
+                        key={note.id}
+                        {...noteDragProps(note)}
+                        role="button"
+                        tabIndex={0}
+                        aria-label={`Open note ${note.title}`}
+                        onClick={() => openExpandedNote(note)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter' || e.key === ' ') {
+                            e.preventDefault();
+                            openExpandedNote(note);
+                          }
+                        }}
+                        className={`h-full flex flex-col border-border hover:shadow-md transition-shadow cursor-pointer ${isSelected ? 'ring-2 ring-primary border-primary' : ''} ${isDragOver ? 'ring-2 ring-accent' : ''} ${draggingNoteId === note.id ? 'opacity-50' : ''}`}
+                      >
+                        <div className="h-1.5 w-full rounded-t-xl" style={{ backgroundColor: group.color || '#8B1E1E' }} />
+                        <CardHeader className="pb-2">
+                          <div className="flex items-start justify-between gap-2">
+                            <CardTitle className="font-serif text-base line-clamp-2 break-words min-w-0">{note.title}</CardTitle>
+                            <span className="text-[10px] font-mono text-muted-foreground shrink-0">{new Date(note.updated_at).toLocaleDateString()}</span>
+                          </div>
+                        </CardHeader>
+                        <CardContent className="flex-1 pt-0 pb-3 text-xs text-muted-foreground">
+                          <NoteContent value={note.content} preview />
+                          {note.tags && note.tags.length > 0 && (
+                            <div className="flex flex-wrap gap-1 mt-2">
+                              {note.tags.slice(0, 4).map((t) => (
+                                <span key={t} className="text-[10px] bg-muted px-1.5 py-0.5 rounded">#{t}</span>
+                              ))}
+                              {note.tags.length > 4 && (
+                                <span className="text-[10px] text-muted-foreground">+{note.tags.length - 4}</span>
+                              )}
                             </div>
-                          </div>
-                          <span className="text-[10px] font-mono text-muted-foreground shrink-0">{new Date(note.updated_at).toLocaleDateString()}</span>
-                        </div>
-                      </CardHeader>
-                      <CardContent className="py-0 px-4 pb-3 text-xs text-muted-foreground">
-                         <NoteContent value={note.content} preview />
-                        {note.tags && note.tags.length > 0 && (
-                          <div className="flex flex-wrap gap-1 mt-2">
-                            {note.tags.map((t) => (
-                              <span key={t} className="text-[10px] bg-muted px-1.5 py-0.5 rounded">#{t}</span>
-                            ))}
-                          </div>
-                        )}
-                      </CardContent>
-                    </Card>
-                  );
-                })}
-              </div>
+                          )}
+                        </CardContent>
+                      </Card>
+                    );
+                  })}
+                </div>
+              </section>
             ))
           )}
         </div>
+      )}
 
-        {/* Right Column: Note Viewer - Isolated for printing */}
-        <div className="lg:col-span-7 print:col-span-12 print:w-full print:block">
-          {activeNote ? (
-            <Card className="border-border sticky top-20 shadow-xs print:static print:border-none print:shadow-none print:p-0 study-note-isolated-print">
-              <CardHeader className="border-b border-border/70 pb-4 print:pb-2 print:border-b-2 print:border-black">
-                <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
-                  {activeNote.subjects && (
-                    <Badge variant="outline" className="font-mono text-xs min-w-0 max-w-full whitespace-normal break-words print:border-black print:text-black">
-                      {activeNote.subjects.subject_name}
-                    </Badge>
-                  )}
-
-                  {/* Actions Toolbar - Hidden during print */}
-                  <div className="ml-auto flex items-center gap-1 shrink-0 print:hidden">
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      onClick={() => setNoteExpanded((prev) => !prev)}
-                      className="text-xs h-8"
-                      title="Expand screen size"
-                      aria-label="Expand fullscreen view"
-                      data-testid="expand-note-view"
-                    >
-                      {noteExpanded ? (
-                        <>
-                          <Minimize2 className="h-3.5 w-3.5 mr-1" />
-                          Collapse
-                        </>
-                      ) : (
-                        <>
-                          <Maximize2 className="h-3.5 w-3.5 mr-1" />
-                          Expand
-                        </>
-                      )}
-                    </Button>
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      onClick={handleExportNote}
-                      disabled={exportingNote}
-                      className="text-xs h-8"
-                      title="Download note as Markdown"
-                    >
-                      <Download className="h-3.5 w-3.5 mr-1 text-accent" />
-                      Download .md
-                    </Button>
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      onClick={() => window.print()}
-                      className="text-xs h-8"
-                      title="Print Note (Isolated Print View)"
-                    >
-                      <Printer className="h-3.5 w-3.5 mr-1" />
-                      Print Note
-                    </Button>
-                    <Button
-                      variant="ghost"
-                      size="icon"
-                      onClick={() => handleOpenEdit(activeNote)}
-                      className="h-8 w-8 text-muted-foreground hover:text-foreground"
-                      title="Edit Note"
-                    >
-                      <Edit2 className="h-4 w-4" />
-                    </Button>
-                    <Button
-                      variant="ghost"
-                      size="icon"
-                      onClick={() => setDeleteNoteId(activeNote.id)}
-                      className="h-8 w-8 text-muted-foreground hover:text-destructive"
-                      title="Delete Note"
-                    >
-                      <Trash2 className="h-4 w-4" />
-                    </Button>
-                  </div>
-
-                  <div className="w-full min-w-0 space-y-1">
-                    <CardTitle className="font-semibold min-w-0 break-words font-serif text-2xl tracking-tight print:text-2xl print:text-black">
-                      {activeNote.title}
-                    </CardTitle>
-                    <div className="text-xs font-mono text-muted-foreground print:text-black/70 flex flex-wrap items-center gap-x-3 gap-y-0.5">
-                      <span>Last updated: {new Date(activeNote.updated_at).toLocaleDateString()}</span>
-                      {activeNote.case_digests && (
-                        <span>&bull; Linked Case: {activeNote.case_digests.case_title}</span>
-                      )}
-                    </div>
-                  </div>
-                </div>
-              </CardHeader>
-              <CardContent className="p-6 print:p-0 print:pt-4">
-                <NoteContent value={activeNote.content} />
-
-                {activeNote.tags && activeNote.tags.length > 0 && (
-                  <div className="mt-8 pt-4 border-t border-border print:border-black/30 flex flex-wrap gap-1.5">
-                    {activeNote.tags.map((t) => (
-                      <Badge key={t} variant="secondary" className="text-xs print:border print:border-black print:text-black print:bg-white">
-                        <Tag className="h-3 w-3 mr-1" />
-                        {t}
-                      </Badge>
-                    ))}
-                  </div>
-                )}
-              </CardContent>
-            </Card>
-          ) : (
-            <Card className="p-12 text-center border-dashed print:hidden">
-              <p className="text-sm text-muted-foreground">Select a note to read or edit its contents.</p>
-            </Card>
-          )}
-        </div>
-      </div>
+      {viewMode === 'grid' && activeNote && (
+        <Card className="hidden print:block study-note-isolated-print border-none shadow-none">
+          <CardHeader className="pb-4 border-b border-black">
+            {activeNote.subjects && (
+              <Badge variant="outline" className="font-mono text-xs w-fit print:border-black print:text-black">
+                {activeNote.subjects.subject_name}
+              </Badge>
+            )}
+            <CardTitle className="font-serif text-2xl tracking-tight print:text-black">
+              {activeNote.title}
+            </CardTitle>
+            <div className="text-xs font-mono text-black/70 flex flex-wrap items-center gap-x-3 gap-y-0.5">
+              <span>Last updated: {new Date(activeNote.updated_at).toLocaleDateString()}</span>
+              {activeNote.case_digests && <span>&bull; Linked Case: {activeNote.case_digests.case_title}</span>}
+            </div>
+          </CardHeader>
+          <CardContent className="pt-4">
+            <NoteContent value={activeNote.content} />
+            {activeNote.tags && activeNote.tags.length > 0 && (
+              <div className="mt-6 pt-4 border-t border-black/30 flex flex-wrap gap-1.5">
+                {activeNote.tags.map((t) => (
+                  <Badge key={t} variant="secondary" className="text-xs print:border print:border-black print:text-black print:bg-white">
+                    <Tag className="h-3 w-3 mr-1" />
+                    {t}
+                  </Badge>
+                ))}
+              </div>
+            )}
+          </CardContent>
+        </Card>
+      )}
 
       {/* Create / Edit Modal */}
       <Dialog open={modalOpen} onOpenChange={setModalOpen}>
@@ -826,33 +1027,16 @@ export default function StudyNotesPage() {
           className="max-w-[calc(100%-2rem)] md:max-w-6xl w-[95vw] max-h-[90vh] overflow-y-auto"
         >
           <DialogHeader>
-            <div className="flex flex-wrap items-start justify-between gap-4">
-              <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-1">
-                {activeNote?.subjects && (
-                  <Badge variant="outline" className="font-mono text-xs shrink-0">
-                    {activeNote.subjects.subject_name}
-                  </Badge>
-                )}
-                <DialogTitle className="min-w-0 break-words font-serif text-2xl tracking-tight">
-                  {activeNote?.title}
-                </DialogTitle>
-                <DialogDescription className="text-xs font-mono">
-                  Last updated: {activeNote ? new Date(activeNote.updated_at).toLocaleDateString() : ''}
-                  {activeNote?.case_digests ? ` • Linked Case: ${activeNote.case_digests.case_title}` : ''}
-                  {visibleNotes.length > 1 && (
-                    <span className="block text-[10px] text-muted-foreground/70 mt-0.5">
-                      Swipe left or right, or use the arrows, to move between notes
-                    </span>
-                  )}
-                </DialogDescription>
-              </div>
+            <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2">
+              {activeNote?.subjects && (
+                <Badge variant="outline" className="font-mono text-xs min-w-0 max-w-full whitespace-normal break-words shrink-0">
+                  {activeNote.subjects.subject_name}
+                </Badge>
+              )}
               <div
-                className="flex items-center gap-1.5 shrink-0 flex-wrap justify-end pr-6 print:hidden"
+                className="ml-auto flex flex-wrap items-center justify-end gap-1.5 pr-6 print:hidden"
                 data-testid="expanded-note-nav"
               >
-                <span className="text-[10px] font-mono text-muted-foreground tabular-nums mr-1">
-                  {activeNoteIndex >= 0 ? `Note ${activeNoteIndex + 1} of ${visibleNotes.length}` : ''}
-                </span>
                 <Button
                   type="button"
                   variant="outline"
@@ -866,6 +1050,9 @@ export default function StudyNotesPage() {
                 >
                   <ChevronLeft className="h-3.5 w-3.5" />
                 </Button>
+                <span className="text-[10px] font-mono text-muted-foreground tabular-nums">
+                  {activeNoteIndex >= 0 ? `${activeNoteIndex + 1}/${visibleNotes.length}` : ''}
+                </span>
                 <Button
                   type="button"
                   variant="outline"
@@ -881,6 +1068,53 @@ export default function StudyNotesPage() {
                 </Button>
                 <Button
                   type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={handleExportNote}
+                  disabled={exportingNote}
+                  className="text-xs h-8"
+                  title="Download note as Markdown"
+                  aria-label="Download note"
+                >
+                  <Download className="h-3.5 w-3.5 mr-1 text-accent" />
+                  Download
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={handlePrintNote}
+                  className="text-xs h-8"
+                  title="Print note"
+                  aria-label="Print note"
+                >
+                  <Printer className="h-3.5 w-3.5 mr-1" />
+                  Print
+                </Button>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  onClick={() => { if (activeNote) { setNoteExpanded(false); handleOpenEdit(activeNote); } }}
+                  className="h-8 w-8 text-muted-foreground hover:text-foreground"
+                  title="Edit note"
+                  aria-label="Edit note"
+                >
+                  <Edit2 className="h-4 w-4" />
+                </Button>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  onClick={() => { if (activeNote) { setNoteExpanded(false); setDeleteNoteId(activeNote.id); } }}
+                  className="h-8 w-8 text-muted-foreground hover:text-destructive"
+                  title="Delete note"
+                  aria-label="Delete note"
+                >
+                  <Trash2 className="h-4 w-4" />
+                </Button>
+                <Button
+                  type="button"
                   variant="ghost"
                   size="sm"
                   onClick={() => setNoteExpanded(false)}
@@ -891,6 +1125,20 @@ export default function StudyNotesPage() {
                   <Minimize2 className="h-3.5 w-3.5 mr-1" />
                   Collapse
                 </Button>
+              </div>
+              <div className="w-full min-w-0 space-y-1">
+                <DialogTitle className="min-w-0 break-words font-serif text-2xl tracking-tight">
+                  {activeNote?.title}
+                </DialogTitle>
+                <DialogDescription className="text-xs font-mono">
+                  Last updated: {activeNote ? new Date(activeNote.updated_at).toLocaleDateString() : ''}
+                  {activeNote?.case_digests ? ` • Linked Case: ${activeNote.case_digests.case_title}` : ''}
+                  {visibleNotes.length > 1 && (
+                    <span className="block text-[10px] text-muted-foreground/70 mt-0.5">
+                      Swipe left or right, or use the arrows, to move between notes
+                    </span>
+                  )}
+                </DialogDescription>
               </div>
             </div>
           </DialogHeader>
