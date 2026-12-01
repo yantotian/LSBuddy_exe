@@ -591,26 +591,15 @@ export default function StudyNotesPage() {
           {activeNote ? (
             <Card className="border-border sticky top-20 shadow-xs print:static print:border-none print:shadow-none print:p-0 study-note-isolated-print">
               <CardHeader className="border-b border-border/70 pb-4 print:pb-2 print:border-b-2 print:border-black">
-                <div className="flex flex-wrap items-start justify-between gap-4">
-                  <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-1">
-                    {activeNote.subjects && (
-                      <Badge variant="outline" className="font-mono text-xs shrink-0 print:border-black print:text-black">
-                        {activeNote.subjects.subject_name}
-                      </Badge>
-                    )}
-                    <CardTitle className="min-w-0 break-words font-serif text-2xl tracking-tight print:text-2xl print:text-black">
-                      {activeNote.title}
-                    </CardTitle>
-                    <div className="text-xs font-mono text-muted-foreground print:text-black/70 flex flex-wrap items-center gap-x-3 gap-y-0.5">
-                      <span>Last updated: {new Date(activeNote.updated_at).toLocaleDateString()}</span>
-                      {activeNote.case_digests && (
-                        <span>&bull; Linked Case: {activeNote.case_digests.case_title}</span>
-                      )}
-                    </div>
-                  </div>
+                <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+                  {activeNote.subjects && (
+                    <Badge variant="outline" className="font-mono text-xs shrink-0 print:border-black print:text-black">
+                      {activeNote.subjects.subject_name}
+                    </Badge>
+                  )}
 
                   {/* Actions Toolbar - Hidden during print */}
-                  <div className="flex items-center gap-1 shrink-0 print:hidden">
+                  <div className="ml-auto flex items-center gap-1 shrink-0 print:hidden">
                     <Button
                       variant="outline"
                       size="sm"
@@ -671,6 +660,18 @@ export default function StudyNotesPage() {
                     >
                       <Trash2 className="h-4 w-4" />
                     </Button>
+                  </div>
+
+                  <div className="w-full min-w-0 space-y-1">
+                    <CardTitle className="font-semibold min-w-0 break-words font-serif text-2xl tracking-tight print:text-2xl print:text-black">
+                      {activeNote.title}
+                    </CardTitle>
+                    <div className="text-xs font-mono text-muted-foreground print:text-black/70 flex flex-wrap items-center gap-x-3 gap-y-0.5">
+                      <span>Last updated: {new Date(activeNote.updated_at).toLocaleDateString()}</span>
+                      {activeNote.case_digests && (
+                        <span>&bull; Linked Case: {activeNote.case_digests.case_title}</span>
+                      )}
+                    </div>
                   </div>
                 </div>
               </CardHeader>
