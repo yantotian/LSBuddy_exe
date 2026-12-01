@@ -134,9 +134,9 @@ supabaseCompatRouter.post(
       now()
     );
     db.prepare(
-      `INSERT OR IGNORE INTO profiles (id, full_name, email, law_school, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?)`
-    ).run(id, full_name, username, law_school, now(), now());
+      `INSERT OR IGNORE INTO profiles (id, full_name, email, law_school, is_super_admin, role_id, approval_status, created_at, updated_at)
+       VALUES (?, ?, ?, ?, 0, ?, 'pending', ?, ?)`
+    ).run(id, full_name, username, law_school, studentRole?.id || null, now(), now());
     res.status(200).json({ user: null, session: null });
   }
 );
@@ -315,9 +315,17 @@ function handleRpc(req, res) {
       now()
     );
     db.prepare(
-      `INSERT OR IGNORE INTO profiles (id, full_name, email, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?)`
-    ).run(id, metaName, username, now(), now());
+      `INSERT OR IGNORE INTO profiles (id, full_name, email, is_super_admin, role_id, approval_status, created_at, updated_at)
+       VALUES (?, ?, ?, 0, ?, ?, ?, ?)`
+    ).run(
+      id,
+      metaName,
+      username,
+      role_id || studentRole?.id || null,
+      'approved',
+      now(),
+      now()
+    );
     const created = db.prepare('SELECT * FROM users WHERE id = ?').get(id);
     return res.status(201).json(publicUser(created));
   }
@@ -362,6 +370,33 @@ function handleRpc(req, res) {
     params.push(target.id);
     db.prepare(`UPDATE users SET ${updates.join(', ')} WHERE id = ?`).run(...params);
     const updated = db.prepare('SELECT * FROM users WHERE id = ?').get(target.id);
+
+    // Keep profiles in sync (mirrors hosted admin_update_user / Postgres).
+    const superRoleId = db.prepare("SELECT id FROM roles WHERE name = 'Super Administrator'").get()?.id || null;
+    const isSuper = updated.role === 1;
+    const profileRoleId = updated.role_id || (isSuper ? superRoleId : null);
+    const profileExists = db.prepare('SELECT id FROM profiles WHERE id = ?').get(updated.id);
+    if (profileExists) {
+      db.prepare(
+        `UPDATE profiles SET is_super_admin = ?, role_id = COALESCE(?, role_id),
+          approval_status = COALESCE(?, approval_status), updated_at = ? WHERE id = ?`
+      ).run(isSuper ? 1 : 0, profileRoleId || null, pApproval ?? null, now(), updated.id);
+    } else {
+      db.prepare(
+        `INSERT INTO profiles (id, full_name, email, is_super_admin, role_id, approval_status, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+      ).run(
+        updated.id,
+        updated.raw_user_meta_data ? (JSON.parse(updated.raw_user_meta_data || '{}').full_name || null) : null,
+        updated.email,
+        isSuper ? 1 : 0,
+        profileRoleId || null,
+        pApproval || updated.approval_status || 'approved',
+        now(),
+        now()
+      );
+    }
+
     return res.json({ id: updated.id, role: updated.role, role_id: updated.role_id, approval_status: updated.approval_status });
   }
 

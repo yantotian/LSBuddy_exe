@@ -51,15 +51,16 @@ async function main() {
     );
     const prof = db.prepare('SELECT id FROM profiles WHERE id = ?').get(existing.id);
     if (prof) {
-      db.prepare('UPDATE profiles SET full_name = ?, email = ?, updated_at = ? WHERE id = ?').run(
+      db.prepare('UPDATE profiles SET full_name = ?, email = ?, is_super_admin = 1, approval_status = ?, updated_at = ? WHERE id = ?').run(
         fullName || 'Super Administrator',
         username,
+        'approved',
         now(),
         existing.id
       );
     } else {
       db.prepare(
-        `INSERT INTO profiles (id, full_name, email, created_at, updated_at) VALUES (?, ?, ?, ?, ?)`
+        `INSERT INTO profiles (id, full_name, email, is_super_admin, approval_status, created_at, updated_at) VALUES (?, ?, ?, 1, 'approved', ?, ?)`
       ).run(existing.id, fullName || 'Super Administrator', username, now(), now());
     }
     console.log(`Existing account "${username}" was upgraded to SUPER ADMIN (password reset).`);
@@ -68,11 +69,11 @@ async function main() {
     const id = crypto.randomUUID();
     const ts = now();
     db.prepare(
-      `INSERT INTO users (id, email, password_hash, is_anonymous, role, raw_user_meta_data, created_at, updated_at)
-       VALUES (?, ?, ?, 0, 1, ?, ?, ?)`
+      `INSERT INTO users (id, email, password_hash, is_anonymous, role, approval_status, raw_user_meta_data, created_at, updated_at)
+       VALUES (?, ?, ?, 0, 1, 'approved', ?, ?, ?)`
     ).run(id, username, bcrypt.hashSync(password, 10), JSON.stringify(meta), ts, ts);
     db.prepare(
-      `INSERT INTO profiles (id, full_name, email, created_at, updated_at) VALUES (?, ?, ?, ?, ?)`
+      `INSERT INTO profiles (id, full_name, email, is_super_admin, approval_status, created_at, updated_at) VALUES (?, ?, ?, 1, 'approved', ?, ?)`
     ).run(id, fullName || 'Super Administrator', username, ts, ts);
     console.log(`Super admin account created: ${username}`);
   }

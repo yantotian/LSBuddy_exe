@@ -175,7 +175,11 @@ const authListeners = new Set<SubscriptionCallback>();
 function toUser(value: any): User {
   const appMetadata = (value?.app_metadata || {}) as Record<string, unknown>;
   const userMetadata = (value?.user_metadata || {}) as Record<string, unknown>;
-  const isAdmin = appMetadata.is_super_admin === true;
+  // Prefer explicit is_super_admin (session/profile), then GoTrue app_metadata, then role.
+  const isAdmin =
+    value?.is_super_admin === true ||
+    appMetadata.is_super_admin === true ||
+    value?.role === 'super_admin';
   return {
     id: value.id,
     email: value.email ?? ((userMetadata.email as string) || null),
@@ -186,7 +190,7 @@ function toUser(value: any): User {
     user_metadata: userMetadata,
     is_anonymous: appMetadata.is_anonymous === true,
     approval_status: (userMetadata.approval_status as string) || 'approved',
-    role_id: (appMetadata.role_id as string) || null,
+    role_id: (appMetadata.role_id as string) || (value.role_id as string) || null,
     created_at: value.created_at,
     updated_at: (value.updated_at as string) || value.created_at,
   };

@@ -128,10 +128,21 @@ export function sessionFor(user) {
 function createProfile(userId, { full_name, email, law_school }) {
   const existing = db.prepare('SELECT id FROM profiles WHERE id = ?').get(userId);
   if (existing) return;
+  const user = db.prepare('SELECT role, role_id, approval_status FROM users WHERE id = ?').get(userId);
   db.prepare(
-    `INSERT INTO profiles (id, full_name, email, law_school, created_at, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?)`
-  ).run(userId, full_name ?? null, email ?? null, law_school ?? null, now(), now());
+    `INSERT INTO profiles (id, full_name, email, law_school, is_super_admin, role_id, approval_status, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
+  ).run(
+    userId,
+    full_name ?? null,
+    email ?? null,
+    law_school ?? null,
+    user?.role === 1 ? 1 : 0,
+    user?.role_id || null,
+    user?.approval_status || 'approved',
+    now(),
+    now()
+  );
 }
 
 function validatePassword(password) {
@@ -454,7 +465,37 @@ authRouter.patch('/users/:id', requireAuth, requireAdmin, (req, res) => {
   params.push(now());
   params.push(target.id);
   db.prepare(`UPDATE users SET ${updates.join(', ')} WHERE id = ?`).run(...params);
-  res.json({ data: publicUser(db.prepare('SELECT * FROM users WHERE id = ?').get(target.id)), error: null });
+  const updated = db.prepare('SELECT * FROM users WHERE id = ?').get(target.id);
+
+  // Keep profiles.is_super_admin / role_id / approval_status aligned with users.
+  const superRole = db.prepare("SELECT id FROM roles WHERE name = 'Super Administrator'").get();
+  const isSuper = updated.role === 1;
+  const profileRoleId = updated.role_id || (isSuper ? superRole?.id || null : null);
+  const profileExists = db.prepare('SELECT id FROM profiles WHERE id = ?').get(updated.id);
+  if (profileExists) {
+    db.prepare(
+      `UPDATE profiles SET is_super_admin = ?, role_id = COALESCE(?, role_id),
+        approval_status = COALESCE(?, approval_status), updated_at = ? WHERE id = ?`
+    ).run(isSuper ? 1 : 0, profileRoleId || null, req.body?.approval_status ?? null, now(), updated.id);
+  } else {
+    let meta = {};
+    try { meta = JSON.parse(updated.raw_user_meta_data || '{}'); } catch { /* ignore */ }
+    db.prepare(
+      `INSERT INTO profiles (id, full_name, email, is_super_admin, role_id, approval_status, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+    ).run(
+      updated.id,
+      meta.full_name || null,
+      updated.email,
+      isSuper ? 1 : 0,
+      profileRoleId || null,
+      req.body?.approval_status || updated.approval_status || 'approved',
+      now(),
+      now()
+    );
+  }
+
+  res.json({ data: publicUser(updated), error: null });
 });
 
 // POST /api/auth/users — super admin creates a user (auto-approved)

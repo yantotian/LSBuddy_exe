@@ -84,7 +84,7 @@ export const JSON_COLUMNS = {
 
 /** Boolean columns; SQLite stores 0/1, the API returns true/false. */
 export const BOOL_COLUMNS = {
-  profiles: ['hide_empty_sections', 'include_personal_notes'],
+  profiles: ['hide_empty_sections', 'include_personal_notes', 'is_super_admin'],
   case_digests: ['is_favorite'],
   users: ['is_anonymous'],
 };
@@ -124,7 +124,8 @@ export const TABLE_COLUMNS = {
     'id', 'full_name', 'email', 'law_school', 'year_level', 'preferred_font',
     'preferred_font_size', 'preferred_paper_size', 'preferred_line_spacing',
     'default_template', 'hide_empty_sections', 'include_personal_notes',
-    'note_type', 'created_at', 'updated_at',
+    'note_type', 'is_super_admin', 'role_id', 'approval_status',
+    'created_at', 'updated_at',
   ],
   subjects: [
     'id', 'user_id', 'subject_name', 'course_code', 'professor_name',
