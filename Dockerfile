@@ -1,11 +1,12 @@
 ﻿# LexStudious - production image (Fedora 44 base)
 # Single-process: Express (server/index.js) serves the API + built Vite frontend on PORT (default 7777).
-# SQLite data, uploads, and JWT secret live in DATA_DIR (default /app/server/data).
-# Fedora compose maps host /etc/srv → /data and sets DATA_DIR=/data.
+# SQLite, uploads, OCR cache, and JWT secret live in DATA_DIR.
+# Default DATA_DIR=/app/server/data; Fedora compose maps host /etc/srv → /data and sets DATA_DIR=/data.
 #
 # Supabase: the hosted project (GitHub Pages) is left untouched. This image points
 # the frontend at the same origin so the Express Supabase-compatible routes
 # (/auth/v1, /rest/v1, /storage/v1, /functions/v1) serve auth/data locally.
+# Includes the Bar Questions module migrations (0009/0010).
 
 # ---- Stage 1: install all deps + build the frontend ----
 FROM fedora:44 AS build
@@ -39,12 +40,13 @@ RUN npm prune --omit=dev --no-audit --no-fund \
   && npm cache clean --force
 
 COPY --from=build /app/dist ./dist
+# server/ includes migrations/*.cjs (bar_questions etc.) applied on boot via DATA_DIR
 COPY server ./server
 COPY scripts ./scripts
 COPY docker-entrypoint.sh /usr/local/bin/docker-entrypoint.sh
 
 ENV NODE_ENV=production PORT=7777 HOST=0.0.0.0 TMPDIR=/tmp
-# Runtime storage; compose overrides to /data (host bind: /etc/srv).
+# Runtime storage (SQLite, uploads, .jwt-secret). Compose overrides to /data (host /etc/srv).
 ENV DATA_DIR=/app/server/data
 ENV PUBLIC_SERVER_ORIGIN=http://localhost:7777
 ENV JURIS_API_BASE_URL=https://juris.ph/api/v1
@@ -55,17 +57,21 @@ ENV APP_VERSION=0.1.0 MINIMUM_CLIENT_VERSION=0.1.0 API_VERSION=1 MAINTENANCE_MOD
 # Empty = same-origin (browser talks to this process only).
 ENV VITE_SUPABASE_URL=
 
-RUN mkdir -p server/data/uploads \
-  && groupadd -r lexstudious && useradd -r -g lexstudious -d /app -s /sbin/nologin lexstudious \
+RUN mkdir -p /app/server/data/uploads /data/uploads \
+  && groupadd -r lexstudious \
+  && useradd -r -g lexstudious -d /app -s /sbin/nologin lexstudious \
   && chown -R lexstudious:lexstudious /app \
   && chmod +x /usr/local/bin/docker-entrypoint.sh
+
+# Default volume (compose bind-mounts host /etc/srv over /data instead).
 VOLUME ["/app/server/data"]
 
 USER root
 
 EXPOSE 7777
 
-HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
+# Same check as compose healthcheck — uses dataDir from DATA_DIR at runtime.
+HEALTHCHECK --interval=30s --timeout=5s --start-period=15s --retries=3 \
   CMD node -e "fetch('http://127.0.0.1:'+(process.env.PORT||7777)+'/api/health').then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))"
 
 ENTRYPOINT ["/usr/bin/tini", "--", "/usr/local/bin/docker-entrypoint.sh"]
