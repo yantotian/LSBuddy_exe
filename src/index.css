@@ -272,6 +272,10 @@
 }
 
 /* Dedicated Philippine Academic Case Digest Print Rules */
+@page {
+  margin: 0.5in;
+}
+
 @media print {
   body {
     background-color: #ffffff !important;
@@ -300,6 +304,11 @@
     width: 100% !important;
     max-width: 100% !important;
     position: static !important;
+    break-before: page;
+  }
+
+  .study-note-isolated-print:first-child {
+    break-before: auto;
   }
 
   .study-note-content.ql-editor,
