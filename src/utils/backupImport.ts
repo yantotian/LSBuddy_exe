@@ -10,6 +10,7 @@ const OWNED_TABLES = [
   'examinations',
   'legal_citations',
   'study_documents',
+  'bar_questions',
 ] as const;
 
 const CHILD_TABLES = ['case_digest_issues', 'case_digest_authorities'] as const;
@@ -28,6 +29,7 @@ export const TABLE_LABELS: Record<BackupTableName, string> = {
   examinations: 'Examinations',
   legal_citations: 'Legal citations',
   study_documents: 'Library documents',
+  bar_questions: 'Bar questions',
 };
 
 export interface BackupPreview {
@@ -61,6 +63,7 @@ function emptyRows(): Record<BackupTableName, BackupRow[]> {
     examinations: [],
     legal_citations: [],
     study_documents: [],
+    bar_questions: [],
   };
 }
 
@@ -166,6 +169,7 @@ export async function mergeBackup(backup: ParsedBackup, userId: string): Promise
     examinations: new Set(),
     legal_citations: new Set(),
     study_documents: new Set(),
+    bar_questions: new Set(),
   };
 
   for (const table of OWNED_TABLES) {

@@ -13,6 +13,7 @@ export const LOCAL_TABLES = [
   'study_documents',
   'flashcards',
   'legal_maxims',
+  'bar_questions',
 ] as const;
 
 export type LocalTableName = (typeof LOCAL_TABLES)[number];
@@ -105,6 +106,7 @@ class LexStudiousLocalDb extends Dexie {
   study_documents!: Table<LocalRecord, string>;
   flashcards!: Table<LocalRecord, string>;
   legal_maxims!: Table<LocalRecord, string>;
+  bar_questions!: Table<LocalRecord, string>;
   outbox!: Table<OutboxEntry, number>;
   conflicts!: Table<ConflictRecord, string>;
   fileCache!: Table<CachedFile, string>;
@@ -125,6 +127,7 @@ class LexStudiousLocalDb extends Dexie {
       study_documents: 'id,user_id,subject_id,updated_at',
       flashcards: 'id,user_id,subject_id,updated_at',
       legal_maxims: 'id,user_id,subject_id,updated_at',
+      bar_questions: 'id,user_id,subject_id,updated_at',
       outbox: '++seq,id,table,status,createdAt,userId',
     };
     this.version(1).stores(stores);
@@ -143,6 +146,13 @@ class LexStudiousLocalDb extends Dexie {
       conflicts: 'id,table,recordId,detectedAt,userId',
       fileCache: 'id,bucket,path,cachedAt,userId',
       pendingUploads: 'id,bucket,path,status,createdAt,userId',
+    });
+    this.version(5).stores({
+      ...stores,
+      conflicts: 'id,table,recordId,detectedAt,userId',
+      fileCache: 'id,bucket,path,cachedAt,userId',
+      pendingUploads: 'id,bucket,path,status,createdAt,userId',
+      bar_questions: 'id,user_id,subject_id,updated_at',
     });
   }
 }
@@ -317,6 +327,7 @@ const USER_OWNED_LOCAL_TABLES = new Set<LocalTableName>([
   'study_documents',
   'flashcards',
   'legal_maxims',
+  'bar_questions',
 ]);
 
 function ensureRowMetadata(table: string, row: Record<string, any>, userId?: string | null): LocalRecord {

@@ -31,6 +31,7 @@ const MODULES = [
   { key: 'exams', label: 'Exam Schedule' },
   { key: 'library', label: 'Study Library' },
   { key: 'citations', label: 'Legal Citations' },
+  { key: 'bar_questions', label: 'Bar Questions' },
   { key: 'settings', label: 'Settings' },
   { key: 'admin', label: 'Administration' },
   { key: 'roles', label: 'Role Management' },

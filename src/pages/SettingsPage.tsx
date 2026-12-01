@@ -214,6 +214,7 @@ export default function SettingsPage() {
       const exams = await supabase.from('examinations').select('*').eq('user_id', user.id);
       const citations = await supabase.from('legal_citations').select('*').eq('user_id', user.id);
       const documents = await supabase.from('study_documents').select('*').eq('user_id', user.id);
+      const barQuestions = await supabase.from('bar_questions').select('*').eq('user_id', user.id);
 
       const exportPayload = {
         exported_at: new Date().toISOString(),
@@ -228,6 +229,7 @@ export default function SettingsPage() {
           examinations: exams.data || [],
           legal_citations: citations.data || [],
           study_documents: documents.data || [],
+          bar_questions: barQuestions.data || [],
         },
       };
 
@@ -318,6 +320,7 @@ export default function SettingsPage() {
           ['examinations', 'user_id'],
           ['legal_citations', 'user_id'],
           ['study_documents', 'user_id'],
+          ['bar_questions', 'user_id'],
           ['profiles', 'id'],
         ] as const;
         for (const [table, col] of steps) {

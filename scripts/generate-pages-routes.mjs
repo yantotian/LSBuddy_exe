@@ -12,6 +12,7 @@ const routes = [
   'tasks',
   'exams',
   'citations',
+  'bar-questions',
   'knowledge',
   'library',
   'flashcards',

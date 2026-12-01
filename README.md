@@ -81,7 +81,7 @@ Base URL: `/api` (proxied by Vite in development).
 
 ### Tables (user-scoped CRUD)
 
-`profiles, subjects, case_digests, case_digest_issues, case_digest_authorities, study_notes, study_tasks, examinations, legal_citations, study_documents, flashcards`
+`profiles, subjects, case_digests, case_digest_issues, case_digest_authorities, study_notes, study_tasks, examinations, legal_citations, study_documents, flashcards, bar_questions`
 
 ```
 GET    /api/:table?eq_col=value&in_col=a,b&ilike_col=w%25card&or=col:ilike:%25term%25&order=col&ascending=false&limit=5&single=true&count=exact&head=true

@@ -202,6 +202,23 @@ export interface LegalMaxim {
   subjects?: Subject | null;
 }
 
+export type BarQuestionType = 'essay' | 'multiple_choice' | 'problem' | 'recall';
+export type BarDifficulty = 'easy' | 'medium' | 'hard';
+
+export interface BarQuestion {
+  id: string;
+  user_id: string;
+  subject_id: string | null;
+  question_text: string;
+  preferred_answer: string;
+  question_type: BarQuestionType;
+  difficulty: BarDifficulty;
+  notes: string | null;
+  created_at: string;
+  updated_at: string;
+  subjects?: Subject | null;
+}
+
 export interface StudyDocument {
   id: string;
   user_id: string;

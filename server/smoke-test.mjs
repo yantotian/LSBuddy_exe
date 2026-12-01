@@ -63,6 +63,18 @@ r = await fetch(`${B}/api/flashcards?eq_id=${cardId}`, { method: 'PATCH', header
 ins = await j(r);
 out.push(`flashcard leitner update: box=${ins.data?.[0]?.leitner_box} reviews=${ins.data?.[0]?.review_count}`);
 
+// bar questions CRUD + subject embed
+r = await fetch(`${B}/api/bar_questions`, { method: 'POST', headers: H, body: JSON.stringify({ user_id: lg.user.id, subject_id: subjectId, question_text: 'What is locus standi?', preferred_answer: 'A party must have a material interest in the case.', question_type: 'essay', difficulty: 'medium', notes: 'Political law' }) });
+ins = await j(r);
+const bqId = ins.data?.[0]?.id;
+out.push(`bar_question insert: ${r.status} type=${ins.data?.[0]?.question_type} answer=${ins.data?.[0]?.preferred_answer?.slice(0, 20)}...`);
+r = await fetch(`${B}/api/bar_questions?select=question_text,preferred_answer,subjects(subject_name)&eq_id=${bqId}&single=true`, { headers: H });
+const bq = await j(r);
+out.push(`bar_question embed: ${r.status} subject=${bq.data?.subjects?.subject_name}`);
+r = await fetch(`${B}/api/bar_questions?eq_id=${bqId}`, { method: 'PATCH', headers: H, body: JSON.stringify({ difficulty: 'hard', preferred_answer: 'Standing requires personal and substantial interest.' }) });
+ins = await j(r);
+out.push(`bar_question update: ${r.status} difficulty=${ins.data?.[0]?.difficulty}`);
+
 // storage round trip
 const fd = new FormData();
 fd.append('file', new Blob(['hello attachment'], { type: 'text/plain' }), 'notes.txt');
@@ -82,5 +94,9 @@ r = await fetch(`${B}/api/case_digests?eq_id=${digestId}`, { method: 'DELETE', h
 out.push(`delete digest: ${r.status}`);
 r = await fetch(`${B}/api/case_digest_issues?select=*&eq_case_digest_id=${digestId}`, { headers: H });
 out.push(`orphan child rows (want 0): ${(await j(r)).data?.length}`);
+if (typeof bqId !== 'undefined' && bqId) {
+  r = await fetch(`${B}/api/bar_questions?eq_id=${bqId}`, { method: 'DELETE', headers: H });
+  out.push(`delete bar_question: ${r.status}`);
+}
 
 console.log(out.join('\n'));

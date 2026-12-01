@@ -5,6 +5,7 @@ describe('isLocalTable', () => {
   it('recognizes supported tables', () => {
     expect(isLocalTable('subjects')).toBe(true);
     expect(isLocalTable('flashcards')).toBe(true);
+    expect(isLocalTable('bar_questions')).toBe(true);
   });
 
   it('rejects unsupported tables', () => {

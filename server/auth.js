@@ -522,7 +522,8 @@ authRouter.delete('/users/:id', requireAuth, requireAdmin, (req, res) => {
 // ---------------------------------------------------------------------------
 const MODULE_LIST = [
   'dashboard', 'subjects', 'digests', 'flashcards', 'recitation', 'notes',
-  'tasks', 'exams', 'library', 'citations', 'knowledge', 'settings', 'admin', 'roles',
+  'tasks', 'exams', 'library', 'citations', 'knowledge', 'bar_questions',
+  'settings', 'admin', 'roles',
 ];
 
 authRouter.get('/roles', requireAuth, requireAdmin, (_req, res) => {

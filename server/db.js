@@ -100,6 +100,7 @@ export const USER_OWNED_TABLES = [
   'study_documents',
   'flashcards',
   'legal_maxims',
+  'bar_questions',
 ];
 
 /** Child tables whose ownership flows through a parent row. */
@@ -174,6 +175,10 @@ export const TABLE_COLUMNS = {
     'id', 'user_id', 'subject_id', 'maxim', 'meaning', 'source', 'notes',
     'created_at', 'updated_at',
   ],
+  bar_questions: [
+    'id', 'user_id', 'subject_id', 'question_text', 'preferred_answer',
+    'question_type', 'difficulty', 'notes', 'created_at', 'updated_at',
+  ],
 };
 
 /**
@@ -207,6 +212,9 @@ export const EMBEDDED_RELATIONS = {
     subjects: { parentTable: 'subjects', fk: 'subject_id', embed: 'subjects' },
   },
   study_documents: {
+    subjects: { parentTable: 'subjects', fk: 'subject_id', embed: 'subjects' },
+  },
+  bar_questions: {
     subjects: { parentTable: 'subjects', fk: 'subject_id', embed: 'subjects' },
   },
 };

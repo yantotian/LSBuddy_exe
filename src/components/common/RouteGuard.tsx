@@ -37,6 +37,7 @@ const MODULE_BY_PATH: Record<string, string> = {
   '/exams': 'exams',
   '/library': 'library',
   '/citations': 'citations',
+  '/bar-questions': 'bar_questions',
   '/knowledge': 'knowledge',
   '/settings': 'settings',
   '/admin': 'admin',

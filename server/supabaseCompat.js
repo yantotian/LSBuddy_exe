@@ -29,7 +29,8 @@ export const supabaseCompatRouter = express.Router();
 
 const MODULE_LIST = [
   'dashboard', 'subjects', 'digests', 'flashcards', 'recitation', 'notes',
-  'tasks', 'exams', 'library', 'citations', 'knowledge', 'settings', 'admin', 'roles',
+  'tasks', 'exams', 'library', 'citations', 'knowledge', 'bar_questions',
+  'settings', 'admin', 'roles',
 ];
 
 const compatRateLimiter = rateLimit({

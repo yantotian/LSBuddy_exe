@@ -4,6 +4,7 @@ import { AppLayout } from '@/components/layouts/AppLayout';
 import { useAuth } from '@/contexts/AuthContext';
 const AdminPage = lazy(() => import('@/pages/AdminPage'));
 const AuthPage = lazy(() => import('@/pages/AuthPage'));
+const BarQuestionsPage = lazy(() => import('@/pages/BarQuestionsPage'));
 const CaseDigestEditorPage = lazy(() => import('@/pages/CaseDigestEditorPage'));
 const CaseDigestsListPage = lazy(() => import('@/pages/CaseDigestsListPage'));
 const CaseDigestViewPage = lazy(() => import('@/pages/CaseDigestViewPage'));
@@ -182,6 +183,15 @@ export const routes: RouteConfig[] = [
     element: (
       <AppLayout>
         <LegalCitationsPage />
+      </AppLayout>
+    ),
+  },
+  {
+    name: 'Bar Questions',
+    path: '/bar-questions',
+    element: (
+      <AppLayout>
+        <BarQuestionsPage />
       </AppLayout>
     ),
   },
