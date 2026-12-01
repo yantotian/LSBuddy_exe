@@ -593,7 +593,7 @@ export default function StudyNotesPage() {
               <CardHeader className="border-b border-border/70 pb-4 print:pb-2 print:border-b-2 print:border-black">
                 <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
                   {activeNote.subjects && (
-                    <Badge variant="outline" className="font-mono text-xs shrink-0 print:border-black print:text-black">
+                    <Badge variant="outline" className="font-mono text-xs min-w-0 max-w-full whitespace-normal break-words print:border-black print:text-black">
                       {activeNote.subjects.subject_name}
                     </Badge>
                   )}
