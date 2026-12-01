@@ -51,7 +51,7 @@ vi.mock('@/offline/localDb', () => ({
   updatePendingUpload: mocks.updatePendingUpload,
 }));
 
-import { db, supabase } from './client';
+import { db, request, supabase } from './client';
 
 describe('db client requests', () => {
   beforeEach(() => {
@@ -92,5 +92,57 @@ describe('db client requests', () => {
 
     expect(result.error).toBeNull();
     await expect((result.data as Blob).text()).resolves.toBe('cached');
+  });
+
+  it('attaches the signed-in token to knowledge search proxy requests', async () => {
+    const getSession = vi.spyOn(supabase.auth, 'getSession').mockResolvedValue({
+      data: { session: { access_token: 'test-token' } as any },
+      error: null,
+    });
+    mocks.fetchMock.mockResolvedValue({ ok: true, json: async () => ({ items: [] }) } as any);
+
+    await request('/api/juris/search?dataset=jurisprudence&q=due%20process');
+
+    const init = mocks.fetchMock.mock.calls[0][1] as RequestInit;
+    expect(new Headers(init.headers).get('Authorization')).toBe('Bearer test-token');
+    getSession.mockRestore();
+  });
+
+  it('keeps caller headers on authenticated detail requests', async () => {
+    const getSession = vi.spyOn(supabase.auth, 'getSession').mockResolvedValue({
+      data: { session: { access_token: 'test-token' } as any },
+      error: null,
+    });
+    mocks.fetchMock.mockResolvedValue({ ok: true, json: async () => ({ result: [] }) } as any);
+
+    await request('/api/qdrant/juris-decisions/retrieve', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+      body: JSON.stringify({ ids: [], with_payload: true }),
+    });
+
+    const init = mocks.fetchMock.mock.calls[0][1] as RequestInit;
+    const headers = new Headers(init.headers);
+    expect(headers.get('Authorization')).toBe('Bearer test-token');
+    expect(headers.get('Content-Type')).toBe('application/json');
+    expect(headers.get('Accept')).toBe('application/json');
+    getSession.mockRestore();
+  });
+
+  it('does not overwrite an explicit Authorization header', async () => {
+    const getSession = vi.spyOn(supabase.auth, 'getSession').mockResolvedValue({
+      data: { session: { access_token: 'test-token' } as any },
+      error: null,
+    });
+    mocks.fetchMock.mockResolvedValue({ ok: true, json: async () => ({}) } as any);
+
+    await request('/api/juris/search?dataset=jurisprudence&q=due%20process', {
+      headers: { Authorization: 'Bearer explicit-token' },
+    });
+
+    const init = mocks.fetchMock.mock.calls[0][1] as RequestInit;
+    expect(new Headers(init.headers).get('Authorization')).toBe('Bearer explicit-token');
+    expect(getSession).not.toHaveBeenCalled();
+    getSession.mockRestore();
   });
 });

@@ -282,7 +282,18 @@ export async function request(path: string, init: RequestInit = {}): Promise<{ r
     return { res: jsonResponse(body), body };
   }
   const url = resolveUrl(path);
-  const res = await fetch(url, init);
+  const headers = new Headers(init.headers);
+  if (path.startsWith('/api/') && !headers.has('Authorization')) {
+    try {
+      const { data } = await auth.getSession();
+      if (data.session?.access_token) {
+        headers.set('Authorization', `Bearer ${data.session.access_token}`);
+      }
+    } catch {
+      /* requests without a session are rejected by the server */
+    }
+  }
+  const res = await fetch(url, { ...init, headers });
   let body: any = null;
   try {
     body = await res.json();
