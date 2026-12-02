@@ -1,24 +1,30 @@
-import { useState, useEffect } from 'react';
-import { useParams, useNavigate } from 'react-router-dom';
-import { useAuth } from '@/contexts/AuthContext';
-import { supabase } from '@/db/client';
-import type { Subject, CaseDigest, StudyNote, StudyTask, Examination } from '@/types/database';
-import { Card, CardContent, CardDescription, CardHeader, CardTitle, CardFooter } from '@/components/ui/card';
-import { Button } from '@/components/ui/button';
-import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
-import { Badge } from '@/components/ui/badge';
-import { toast } from 'sonner';
 import {
-  Scale,
-  FileText,
-  CheckSquare,
-  Calendar,
   ArrowLeft,
-  Plus,
-  UserCheck,
-  Star,
+  Calendar,
+  CheckSquare,
   ChevronRight,
+  FileText,
+  HelpCircle,
+  Plus,
+  Scale,
+  Star,
+  UserCheck,
 } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { useNavigate, useParams } from 'react-router-dom';
+import { toast } from 'sonner';
+import { BarQuestionCard } from '@/components/bar-questions/BarQuestionCard';
+import {
+  BarQuestionDialog,
+  DeleteBarQuestionDialog,
+} from '@/components/bar-questions/BarQuestionDialog';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from '@/components/ui/card';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { useAuth } from '@/contexts/AuthContext';
+import { fetchSubjects, supabase } from '@/db/client';
+import type { BarQuestion, CaseDigest, Examination, StudyNote, StudyTask, Subject } from '@/types/database';
 
 export default function SubjectDetailPage() {
   const { id } = useParams<{ id: string }>();
@@ -30,7 +36,14 @@ export default function SubjectDetailPage() {
   const [notes, setNotes] = useState<StudyNote[]>([]);
   const [tasks, setTasks] = useState<StudyTask[]>([]);
   const [exams, setExams] = useState<Examination[]>([]);
+  const [barQuestions, setBarQuestions] = useState<BarQuestion[]>([]);
+  const [allSubjects, setAllSubjects] = useState<Subject[]>([]);
   const [loading, setLoading] = useState(true);
+
+  const [barDialogOpen, setBarDialogOpen] = useState(false);
+  const [editingBarQuestion, setEditingBarQuestion] = useState<BarQuestion | null>(null);
+  const [deletingBarQuestion, setDeletingBarQuestion] = useState<BarQuestion | null>(null);
+  const [expandedBarId, setExpandedBarId] = useState<string | null>(null);
 
   const fetchSubjectData = async () => {
     if (!id || !user) return;
@@ -52,6 +65,8 @@ export default function SubjectDetailPage() {
         { data: noteData },
         { data: taskData },
         { data: examData },
+        { data: barQData },
+        { data: subjectList },
       ] = await Promise.all([
         supabase
           .from('case_digests')
@@ -77,18 +92,38 @@ export default function SubjectDetailPage() {
           .eq('subject_id', id)
           .eq('user_id', user.id)
           .order('examination_date', { ascending: true }),
+        supabase
+          .from('bar_questions')
+          .select('*')
+          .eq('subject_id', id)
+          .eq('user_id', user.id)
+          .order('updated_at', { ascending: false }),
+        fetchSubjects(user.id),
       ]);
 
       setDigests(digestData || []);
       setNotes(noteData || []);
       setTasks(taskData || []);
       setExams(examData || []);
+      setBarQuestions(barQData || []);
+      setAllSubjects((subjectList as Subject[]) || []);
     } catch (err: any) {
       toast.error('Failed to load subject: ' + err.message);
       navigate('/subjects');
     } finally {
       setLoading(false);
     }
+  };
+
+  const fetchBarQuestions = async () => {
+    if (!id || !user) return;
+    const { data } = await supabase
+      .from('bar_questions')
+      .select('*')
+      .eq('subject_id', id)
+      .eq('user_id', user.id)
+      .order('updated_at', { ascending: false });
+    setBarQuestions(data || []);
   };
 
   useEffect(() => {
@@ -176,11 +211,22 @@ export default function SubjectDetailPage() {
               <CheckSquare className="h-3.5 w-3.5 mr-1.5" />
               Add Task
             </Button>
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => {
+                setEditingBarQuestion(null);
+                setBarDialogOpen(true);
+              }}
+            >
+              <HelpCircle className="h-3.5 w-3.5 mr-1.5" />
+              Add Question
+            </Button>
           </div>
         </div>
 
         {/* Aggregate Stats */}
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 mt-6 pt-6 border-t border-border/60">
+        <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-4 mt-6 pt-6 border-t border-border/60">
           <div>
             <div className="text-2xl font-serif font-bold text-foreground">{digests.length}</div>
             <div className="text-xs text-muted-foreground font-mono">Case Digests</div>
@@ -199,23 +245,30 @@ export default function SubjectDetailPage() {
             <div className="text-2xl font-serif font-bold text-foreground">{exams.length}</div>
             <div className="text-xs text-muted-foreground font-mono">Scheduled Exams</div>
           </div>
+          <div>
+            <div className="text-2xl font-serif font-bold text-foreground">{barQuestions.length}</div>
+            <div className="text-xs text-muted-foreground font-mono">Bar Questions</div>
+          </div>
         </div>
       </div>
 
       {/* Content Tabs */}
       <Tabs defaultValue="digests" className="space-y-4">
-        <TabsList className="grid grid-cols-4 w-full max-w-md">
-          <TabsTrigger value="digests" className="text-xs">
+        <TabsList className="grid grid-cols-3 sm:grid-cols-5 w-full max-w-3xl h-auto">
+          <TabsTrigger value="digests" className="text-xs whitespace-normal leading-tight">
             Digests ({digests.length})
           </TabsTrigger>
-          <TabsTrigger value="notes" className="text-xs">
+          <TabsTrigger value="notes" className="text-xs whitespace-normal leading-tight">
             Notes ({notes.length})
           </TabsTrigger>
-          <TabsTrigger value="tasks" className="text-xs">
+          <TabsTrigger value="tasks" className="text-xs whitespace-normal leading-tight">
             Tasks ({tasks.length})
           </TabsTrigger>
-          <TabsTrigger value="exams" className="text-xs">
+          <TabsTrigger value="exams" className="text-xs whitespace-normal leading-tight">
             Exams ({exams.length})
+          </TabsTrigger>
+          <TabsTrigger value="bar_questions" className="text-xs whitespace-normal leading-tight">
+            Bar Questions ({barQuestions.length})
           </TabsTrigger>
         </TabsList>
 
@@ -471,7 +524,89 @@ export default function SubjectDetailPage() {
             </div>
           )}
         </TabsContent>
+
+        {/* Tab 5: Bar Questions */}
+        <TabsContent value="bar_questions" className="space-y-4">
+          <div className="flex items-center justify-between gap-2">
+            <h2 className="text-lg font-serif font-semibold">Assigned Bar Questions</h2>
+            <div className="flex items-center gap-2">
+              <Button
+                size="sm"
+                variant="ghost"
+                onClick={() => navigate(`/bar-questions?subject_id=${subject.id}`)}
+                className="text-xs text-muted-foreground"
+              >
+                Open in Bar Questions
+              </Button>
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => {
+                  setEditingBarQuestion(null);
+                  setBarDialogOpen(true);
+                }}
+                className="text-xs"
+              >
+                <Plus className="h-3.5 w-3.5 mr-1" />
+                Add Question
+              </Button>
+            </div>
+          </div>
+
+          {barQuestions.length === 0 ? (
+            <Card className="p-8 text-center border-dashed">
+              <HelpCircle className="h-8 w-8 text-muted-foreground mx-auto mb-2" />
+              <p className="text-sm font-medium">No bar questions assigned to this subject yet.</p>
+              <p className="text-xs text-muted-foreground mt-1 mb-4">
+                Record bar exam questions and your preferred model answers for review.
+              </p>
+              <Button
+                size="sm"
+                onClick={() => {
+                  setEditingBarQuestion(null);
+                  setBarDialogOpen(true);
+                }}
+              >
+                Add Bar Question
+              </Button>
+            </Card>
+          ) : (
+            <div className="space-y-3">
+              {barQuestions.map((q) => (
+                <BarQuestionCard
+                  key={q.id}
+                  question={q}
+                  expanded={expandedBarId === q.id}
+                  onToggleExpand={() => setExpandedBarId(expandedBarId === q.id ? null : q.id)}
+                  onEdit={() => {
+                    setEditingBarQuestion(q);
+                    setBarDialogOpen(true);
+                  }}
+                  onDelete={() => setDeletingBarQuestion(q)}
+                  showSubject={false}
+                />
+              ))}
+            </div>
+          )}
+        </TabsContent>
       </Tabs>
+
+      <BarQuestionDialog
+        open={barDialogOpen}
+        onOpenChange={setBarDialogOpen}
+        editing={editingBarQuestion}
+        subjects={allSubjects}
+        defaultSubjectId={subject.id}
+        onSaved={fetchBarQuestions}
+      />
+
+      <DeleteBarQuestionDialog
+        question={deletingBarQuestion}
+        onOpenChange={(open) => !open && setDeletingBarQuestion(null)}
+        onDeleted={(deletedId) =>
+          setBarQuestions((prev) => prev.filter((q) => q.id !== deletedId))
+        }
+      />
     </div>
   );
 }

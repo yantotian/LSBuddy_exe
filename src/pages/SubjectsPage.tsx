@@ -1,23 +1,22 @@
-import { useState, useEffect } from 'react';
+import { ArrowRight, CalendarDays, Clock, Edit2, FileText, HelpCircle, Plus, Scale, Search, Trash2, UserCheck, X } from 'lucide-react';
+import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { useAuth } from '@/contexts/AuthContext';
-import { invalidateSubjectsCache, supabase } from '@/db/client';
-import type { Subject } from '@/types/database';
-import { Card, CardContent, CardDescription, CardHeader, CardTitle, CardFooter } from '@/components/ui/card';
-import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
-import { Textarea } from '@/components/ui/textarea';
-import { Label } from '@/components/ui/label';
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { toast } from 'sonner';
+import { EmptyState } from '@/components/common/EmptyState';
+import { ScheduleCalendarDialog } from '@/components/subjects/ScheduleCalendarDialog';
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from '@/components/ui/alert-dialog';
 import { Badge } from '@/components/ui/badge';
-import { EmptyState } from '@/components/common/EmptyState';
-import { toast } from 'sonner';
-import { Plus, Search, Edit2, Trash2, ArrowRight, UserCheck, FileText, Scale, CalendarDays, Clock, X } from 'lucide-react';
-import type { SubjectSchedule, WeekDay } from '@/types/database';
-import { WEEK_DAYS, validateSchedule, formatScheduleEntry, filterSubjectsForCalendar, normalizeSchedule } from '@/utils/schedule';
-import { ScheduleCalendarDialog } from '@/components/subjects/ScheduleCalendarDialog';
+import { Button } from '@/components/ui/button';
+import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from '@/components/ui/card';
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { Textarea } from '@/components/ui/textarea';
+import { useAuth } from '@/contexts/AuthContext';
+import { invalidateSubjectsCache, supabase } from '@/db/client';
+import type { Subject, SubjectSchedule, WeekDay } from '@/types/database';
+import { filterSubjectsForCalendar, formatScheduleEntry, normalizeSchedule, validateSchedule, WEEK_DAYS } from '@/utils/schedule';
 
 const PRESET_COLORS = [
   '#8B1E1E', // Editorial deep red
@@ -33,7 +32,7 @@ export default function SubjectsPage() {
   const navigate = useNavigate();
 
   const [subjects, setSubjects] = useState<Subject[]>([]);
-  const [countsMap, setCountsMap] = useState<Record<string, { digests: number; notes: number; tasks: number }>>({});
+  const [countsMap, setCountsMap] = useState<Record<string, { digests: number; notes: number; tasks: number; barQuestions: number }>>({});
   const [loading, setLoading] = useState(true);
   const [searchQuery, setSearchQuery] = useState('');
 const [filterSemester, setFilterSemester] = useState('all');
@@ -82,15 +81,17 @@ const [schoolYearFilterInitialized, setSchoolYearFilterInitialized] = useState(f
           { data: digestCounts },
           { data: noteCounts },
           { data: taskCounts },
+          { data: barCounts },
         ] = await Promise.all([
           supabase.from('case_digests').select('id, subject_id').in('subject_id', subjectIds),
           supabase.from('study_notes').select('id, subject_id').in('subject_id', subjectIds),
           supabase.from('study_tasks').select('id, subject_id').in('subject_id', subjectIds),
+          supabase.from('bar_questions').select('id, subject_id').in('subject_id', subjectIds),
         ]);
 
-        const map: Record<string, { digests: number; notes: number; tasks: number }> = {};
+        const map: Record<string, { digests: number; notes: number; tasks: number; barQuestions: number }> = {};
         subjectIds.forEach((id: string) => {
-          map[id] = { digests: 0, notes: 0, tasks: 0 };
+          map[id] = { digests: 0, notes: 0, tasks: 0, barQuestions: 0 };
         });
 
         digestCounts?.forEach((d: { subject_id?: string | null }) => {
@@ -101,6 +102,9 @@ const [schoolYearFilterInitialized, setSchoolYearFilterInitialized] = useState(f
         });
         taskCounts?.forEach((t: { subject_id?: string | null }) => {
           if (t.subject_id && map[t.subject_id]) map[t.subject_id].tasks++;
+        });
+        barCounts?.forEach((b: { subject_id?: string | null }) => {
+          if (b.subject_id && map[b.subject_id]) map[b.subject_id].barQuestions++;
         });
 
         setCountsMap(map);
@@ -350,7 +354,7 @@ const [schoolYearFilterInitialized, setSchoolYearFilterInitialized] = useState(f
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
           {filteredSubjects.map((subject) => {
-            const counts = countsMap[subject.id] || { digests: 0, notes: 0, tasks: 0 };
+            const counts = countsMap[subject.id] || { digests: 0, notes: 0, tasks: 0, barQuestions: 0 };
             return (
               <Card
                 key={subject.id}
@@ -443,6 +447,10 @@ const [schoolYearFilterInitialized, setSchoolYearFilterInitialized] = useState(f
                     <span className="flex items-center gap-1 text-muted-foreground">
                       <FileText className="h-3.5 w-3.5" />
                       {counts.notes}
+                    </span>
+                    <span className="flex items-center gap-1 text-muted-foreground">
+                      <HelpCircle className="h-3.5 w-3.5" />
+                      {counts.barQuestions}
                     </span>
                   </div>
 
