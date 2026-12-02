@@ -1227,6 +1227,60 @@ function extractDigestFields(text: string) {
   };
 }
 
+// pdf.js yields text items out of document order; regroup them by baseline (Y)
+// so the extracted text keeps real line breaks — the section parser needs them.
+function pageTextFromContent(content: any): string {
+  const byY = new Map<number, Array<{ x: number; w: number; s: string }>>();
+  for (const item of content?.items || []) {
+    if (!item || typeof item.str !== 'string' || !item.str) continue;
+    const t = item.transform || [1, 0, 0, 1, 0, 0];
+    const y = Math.round(t[5] || 0);
+    const entry = { x: t[4] || 0, w: item.width || 0, s: item.str };
+    const bucket = byY.get(y);
+    if (bucket) bucket.push(entry);
+    else byY.set(y, [entry]);
+  }
+  const lines: string[] = [];
+  for (const y of [...byY.keys()].sort((a, b) => b - a)) {
+    const parts = (byY.get(y) || []).sort((a, b) => a.x - b.x);
+    let line = '';
+    let prevEnd: number | null = null;
+    for (const part of parts) {
+      if (prevEnd !== null && part.x - prevEnd > 1.5) line += ' ';
+      line += part.s;
+      prevEnd = part.x + part.w;
+    }
+    const trimmed = line.replace(/\s+/g, ' ').trim();
+    if (trimmed) lines.push(trimmed);
+  }
+  return lines.join('\n');
+}
+
+async function extractPdfTextFromBuffer(arrayBuffer: ArrayBuffer): Promise<string> {
+  const pdfjs: any = await import('pdfjs-dist/legacy/build/pdf.mjs');
+  // pdf.js spawns `new Worker(workerSrc, { type: "module" })`, but a separate
+  // worker asset breaks across dev servers, static hosts and the offline PWA.
+  // Importing the worker module registers `globalThis.pdfjsWorker` (the module
+  // assigns it itself), which makes pdf.js run its worker loop on the main
+  // thread instead — no worker URL, MIME type or cache involved.
+  await import('pdfjs-dist/legacy/build/pdf.worker.mjs');
+  const doc = await pdfjs.getDocument({ data: arrayBuffer, isEvalSupported: false }).promise;
+  try {
+    const maxPages = Math.min(doc.numPages || 0, 40);
+    const chunks: string[] = [];
+    for (let pageNum = 1; pageNum <= maxPages; pageNum += 1) {
+      const page = await doc.getPage(pageNum);
+      const content = await page.getTextContent();
+      const pageText = pageTextFromContent(content);
+      if (pageText) chunks.push(pageText);
+      page.cleanup?.();
+    }
+    return chunks.join('\n\n');
+  } finally {
+    doc.destroy?.();
+  }
+}
+
 const functions = {
   async invoke(name: string, options: { body?: unknown } = {}): Promise<{ data: any; error: any }> {
     const params = (options.body || {}) as any;
@@ -1259,56 +1313,12 @@ const functions = {
         if (error || !data) return { data: null, error: { message: error?.message || 'File not found' } };
 
         const arrayBuffer = await data.arrayBuffer();
-        const copyBuffer = () => arrayBuffer.slice(0);
         let text = '';
         let parseError: string | null = null;
         try {
-          const mod = await import('pdf-parse');
-          const PDFParse = (mod as any).PDFParse || (mod as any).default?.PDFParse;
-          if (PDFParse && typeof PDFParse === 'function') {
-            try {
-              const worker = (mod as any).Worker || (mod as any).worker;
-              if (worker && typeof (PDFParse as any).setWorker === 'function') (PDFParse as any).setWorker(worker);
-            } catch { /* ignore worker setup */ }
-            const parser = new PDFParse({ data: copyBuffer() });
-            const result = await parser.getText();
-            text = String(result?.text || '');
-            if (typeof parser.destroy === 'function') await parser.destroy();
-          } else {
-            const legacy = (mod as any).default || (mod as any);
-            if (typeof legacy === 'function') {
-              const result = await legacy(copyBuffer());
-              text = String(result?.text || '');
-            }
-          }
+          text = await extractPdfTextFromBuffer(arrayBuffer.slice(0));
         } catch (err: any) {
-          parseError = err?.message || 'PDF parse failed';
-        }
-
-        if (!cleanExtractedText(text)) {
-          try {
-            const pdfjs: any = await import('pdfjs-dist/legacy/build/pdf.mjs');
-            if (pdfjs?.GlobalWorkerOptions) pdfjs.GlobalWorkerOptions.workerSrc = '';
-            const loadingTask = pdfjs.getDocument({ data: copyBuffer(), disableWorker: true, isEvalSupported: false, useSystemFonts: true });
-            const doc = await loadingTask.promise;
-            const maxPages = Math.min(doc.numPages || 0, 40);
-            const chunks: string[] = [];
-            for (let pageNum = 1; pageNum <= maxPages; pageNum += 1) {
-              const page = await doc.getPage(pageNum);
-              const content = await page.getTextContent();
-              const pageText = (content.items || [])
-                .map((item: any) => ('str' in item ? String(item.str || '') : ''))
-                .join(' ')
-                .replace(/\s+/g, ' ')
-                .trim();
-              if (pageText) chunks.push(pageText);
-              page.cleanup?.();
-            }
-            text = chunks.join('\n\n');
-            doc.destroy?.();
-          } catch (err: any) {
-            if (!parseError) parseError = err?.message || 'PDF text extraction failed';
-          }
+          parseError = err?.message || 'PDF text extraction failed';
         }
 
         const cleaned = cleanExtractedText(text);
