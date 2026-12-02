@@ -194,16 +194,22 @@ export default function CaseDigestsListPage() {
 
       // Auto-trace the uploaded PDF into a structured case digest.
       let tracedFields: Record<string, any> = {};
+      let extractWarning = '';
       try {
         const { data: extractData, error: extractErr } = await supabase.functions.invoke(
           'extract-case-digest',
           { body: { path: uploadedPath, bucket: 'documents' } }
         );
-        if (!extractErr && extractData?.data?.fields) {
-          tracedFields = extractData.data.fields;
+        const payload = extractData?.data?.fields ? extractData.data : extractData;
+        if (!extractErr && payload?.fields) {
+          tracedFields = payload.fields;
+        } else if (payload?.warning) {
+          extractWarning = String(payload.warning);
+        } else if (extractErr?.message) {
+          extractWarning = String(extractErr.message);
         }
-      } catch {
-        // Fall back to a minimal record if extraction fails.
+      } catch (err: any) {
+        extractWarning = err?.message || 'Extraction failed';
       }
 
       const { data: inserted, error: insertErr } = await supabase
@@ -246,7 +252,11 @@ export default function CaseDigestsListPage() {
         await supabase.from('case_digest_issues').insert(tracedIssues);
       }
 
-      toast.success('PDF case digest uploaded and traced');
+      if (Object.keys(tracedFields).length > 0) {
+        toast.success('PDF case digest uploaded and traced');
+      } else {
+        toast.warning(extractWarning || 'PDF uploaded, but no readable text was found. Fill in the form manually.');
+      }
       await fetchData();
       if (inserted?.id) {
         navigate(`/digests/${inserted.id}/edit`);

@@ -505,9 +505,11 @@ export default function CaseDigestEditorPage() {
       );
       if (extractErr) throw extractErr;
 
-      const fields = extractData?.data?.fields;
-      if (!fields) {
-        toast.error('No readable text was extracted from the PDF');
+      const payload = extractData?.data?.fields ? extractData.data : extractData;
+      const fields = payload?.fields;
+      const extractedText = String(payload?.text || '').trim();
+      if (!fields || !extractedText) {
+        toast.error('No readable text found in this PDF. If it is scanned, OCR is required before auto-fill.');
         return;
       }
 

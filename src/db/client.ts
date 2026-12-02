@@ -1124,27 +1124,72 @@ const functions = {
         const bucket = String(params.bucket || 'documents');
         const { data, error } = await client.storage.from(bucket).download(path);
         if (error || !data) return { data: null, error: { message: error?.message || 'File not found' } };
-        const mod = await import('pdf-parse');
-        const PDFParse = (mod as any).PDFParse || (mod as any).default?.PDFParse || (mod as any).default;
+
+        const arrayBuffer = await data.arrayBuffer();
+        const copyBuffer = () => arrayBuffer.slice(0);
         let text = '';
-        if (PDFParse && typeof PDFParse === 'function') {
-          try {
-            const parser = new PDFParse({ data: await data.arrayBuffer() });
+        let parseError: string | null = null;
+        try {
+          const mod = await import('pdf-parse');
+          const PDFParse = (mod as any).PDFParse || (mod as any).default?.PDFParse;
+          if (PDFParse && typeof PDFParse === 'function') {
+            try {
+              const worker = (mod as any).Worker || (mod as any).worker;
+              if (worker && typeof (PDFParse as any).setWorker === 'function') (PDFParse as any).setWorker(worker);
+            } catch { /* ignore worker setup */ }
+            const parser = new PDFParse({ data: copyBuffer() });
             const result = await parser.getText();
             text = String(result?.text || '');
             if (typeof parser.destroy === 'function') await parser.destroy();
-          } catch {
-            // fall through to legacy call shape
+          } else {
+            const legacy = (mod as any).default || (mod as any);
+            if (typeof legacy === 'function') {
+              const result = await legacy(copyBuffer());
+              text = String(result?.text || '');
+            }
+          }
+        } catch (err: any) {
+          parseError = err?.message || 'PDF parse failed';
+        }
+
+        if (!cleanExtractedText(text)) {
+          try {
+            const pdfjs: any = await import('pdfjs-dist/legacy/build/pdf.mjs');
+            if (pdfjs?.GlobalWorkerOptions) pdfjs.GlobalWorkerOptions.workerSrc = '';
+            const loadingTask = pdfjs.getDocument({ data: copyBuffer(), disableWorker: true, isEvalSupported: false, useSystemFonts: true });
+            const doc = await loadingTask.promise;
+            const maxPages = Math.min(doc.numPages || 0, 40);
+            const chunks: string[] = [];
+            for (let pageNum = 1; pageNum <= maxPages; pageNum += 1) {
+              const page = await doc.getPage(pageNum);
+              const content = await page.getTextContent();
+              const pageText = (content.items || [])
+                .map((item: any) => ('str' in item ? String(item.str || '') : ''))
+                .join(' ')
+                .replace(/\s+/g, ' ')
+                .trim();
+              if (pageText) chunks.push(pageText);
+              page.cleanup?.();
+            }
+            text = chunks.join('\n\n');
+            doc.destroy?.();
+          } catch (err: any) {
+            if (!parseError) parseError = err?.message || 'PDF text extraction failed';
           }
         }
-        if (!text) {
-          const legacy = (mod as any).default || (mod as any);
-          if (typeof legacy === 'function') {
-            const result = await legacy(await data.arrayBuffer());
-            text = String(result?.text || '');
-          }
+
+        const cleaned = cleanExtractedText(text);
+        if (!cleaned) {
+          return {
+            data: {
+              text: '',
+              fields: null,
+              warning: parseError || 'No selectable text found. The PDF may be scanned/image-only; OCR is required.',
+            },
+            error: null,
+          };
         }
-        return { data: { text, fields: extractDigestFields(text) }, error: null };
+        return { data: { text: cleaned, fields: extractDigestFields(cleaned) }, error: null };
       }
       return { data: null, error: { message: `Function ${name} is not available online` } };
     } catch (err: any) {
