@@ -6,7 +6,7 @@
 # Supabase: the hosted project (GitHub Pages) is left untouched. This image points
 # the frontend at the same origin so the Express Supabase-compatible routes
 # (/auth/v1, /rest/v1, /storage/v1, /functions/v1) serve auth/data locally.
-# Includes the Bar Questions module migrations (0009/0010).
+# Includes Bar Questions module migrations and client-side PDF digest extraction/autofill.
 
 # ---- Stage 1: install all deps + build the frontend ----
 FROM fedora:44 AS build
