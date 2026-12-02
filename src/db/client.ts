@@ -1043,6 +1043,15 @@ function splitIssues(text: string): Array<{ issue_text: string; ruling_text: str
   return items.map((issue, idx) => ({ issue_text: issue, ruling_text: '', sort_order: idx + 1 }));
 }
 
+function splitNumberedItems(text: string): string[] {
+  const cleaned = cleanExtractedText(text);
+  if (!cleaned) return [];
+  return cleaned
+    .split(/\n(?=(?:\d+[\).]|[IVX]+[\).]|[A-Z]\.))/)
+    .map((p) => p.replace(/^(?:\d+[\).]|[IVX]+[\).]|[A-Z]\.)\s*/, '').trim())
+    .filter(Boolean);
+}
+
 function extractDigestFields(text: string) {
   const cleaned = cleanExtractedText(text);
   const top = cleaned.slice(0, 4000);
@@ -1063,19 +1072,27 @@ function extractDigestFields(text: string) {
   const petitioner = cleanExtractedText(splitParties[0] || '').replace(/[,:;\-]+$/, '');
   const respondent = cleanExtractedText(splitParties.slice(1).join(' v. ') || '').replace(/^(?:s\.?\s*)/i, '').replace(/[,:;\-]+$/, '');
 
-  const facts = extractNamedSection(cleaned, ['FACTS', 'STATEMENT OF FACTS', 'ANTECEDENT FACTS', 'FACTUAL ANTECEDENTS'], ['ISSUE', 'ISSUES', 'RULING', 'HELD', 'DISCUSSION', 'DECISION', 'WHEREFORE', 'FALLO', 'DISPOSITION', 'DOCTRINE', 'RATIO DECIDENDI']);
+  const facts = extractNamedSection(cleaned, ['FACTS OF THE CASE', 'FACTS', 'STATEMENT OF FACTS', 'ANTECEDENT FACTS', 'FACTUAL ANTECEDENTS'], ['ARGUMENTS / CONTENTIONS OF THE PARTIES', 'ARGUMENTS/CONTENTION', 'ARGUMENTS', 'CONTENTIONS', 'ISSUE', 'ISSUES', 'RULING', 'HELD', 'DISCUSSION', 'DECISION', 'WHEREFORE', 'FALLO', 'DISPOSITION', 'DOCTRINE', 'RATIO DECIDENDI']);
+  const argumentsContentions = extractNamedSection(cleaned, ['ARGUMENTS / CONTENTIONS OF THE PARTIES', 'ARGUMENTS/CONTENTIONS OF THE PARTIES', 'ARGUMENTS AND CONTENTIONS', 'ARGUMENTS', 'CONTENTIONS'], ['ISSUE', 'ISSUES', 'RULING', 'HELD', 'RATIO DECIDENDI', 'DECISION', 'WHEREFORE', 'DISPOSITION']);
   const issuesText = extractNamedSection(cleaned, ['ISSUE', 'ISSUES', 'ISSUE/S', 'STATEMENT OF ISSUES'], ['RULING', 'HELD', 'DISCUSSION', 'RATIO DECIDENDI', 'DOCTRINE', 'DISPOSITION', 'WHEREFORE', 'FALLO', 'DECISION']);
-  const ruling = extractNamedSection(cleaned, ['RULING', 'HELD', 'COURT\'S RULING', 'OUR RULING', 'DISCUSSION'], ['DISPOSITION', 'WHEREFORE', 'FALLO', 'SO ORDERED', 'DOCTRINE']);
+  const ruling = extractNamedSection(cleaned, ['RULING', 'HELD', 'COURT\'S RULING', 'OUR RULING', 'DISCUSSION'], ['RATIO DECIDENDI / LEGAL DOCTRINES', 'RATIO DECIDENDI', 'DISPOSITION', 'WHEREFORE', 'FALLO', 'SO ORDERED', 'DOCTRINE']);
   const doctrine = extractNamedSection(cleaned, ['DOCTRINE', 'LEGAL DOCTRINE'], ['FACTS', 'ISSUE', 'ISSUES', 'RULING', 'DISPOSITION', 'WHEREFORE', 'FALLO']);
-  const ratio = extractNamedSection(cleaned, ['RATIO DECIDENDI', 'RATIO'], ['DISPOSITION', 'WHEREFORE', 'FALLO', 'DOCTRINE']);
+  const ratio = extractNamedSection(cleaned, ['RATIO DECIDENDI / LEGAL DOCTRINES', 'RATIO DECIDENDI', 'RATIO'], ['DISPOSITION', 'WHEREFORE', 'FALLO', 'DOCTRINE']);
   const disposition = extractNamedSection(cleaned, ['DISPOSITION', 'WHEREFORE', 'FALLO', 'DECISION'], []);
-  const proceduralHistory = extractNamedSection(cleaned, ['PROCEDURAL HISTORY', 'PROCEDURAL ANTECEDENTS', 'ANTECEDENTS'], ['FACTS', 'ISSUE', 'ISSUES', 'RULING', 'DISCUSSION', 'WHEREFORE', 'DISPOSITION']);
+  const proceduralHistory = extractNamedSection(cleaned, ['PROCEDURAL HISTORY', 'PROCEDURAL ANTECEDENTS', 'ANTECEDENTS'], ['FACTS', 'ARGUMENTS', 'ISSUE', 'ISSUES', 'RULING', 'DISCUSSION', 'WHEREFORE', 'DISPOSITION']);
 
   const issues = splitIssues(issuesText);
+  const rulingItems = splitNumberedItems(ruling);
   if (issues.length > 0 && ruling) {
-    issues[0].ruling_text = issues.length === 1 ? ruling : issues[0].ruling_text;
+    if (issues.length === 1) issues[0].ruling_text = ruling;
+    else {
+      issues.forEach((issue, idx) => {
+        if (!issue.ruling_text) issue.ruling_text = rulingItems[idx] || (idx === 0 ? ruling : '');
+      });
+    }
   }
 
+  const detectedTemplate = argumentsContentions || /I\.\s*Title and Citation/i.test(cleaned) || /VI\.\s*Ratio Decidendi/i.test(cleaned) ? 'law_student' : 'standard';
   const fallbackFacts = facts || cleanExtractedText(cleaned.slice(0, 12000));
   return {
     case_title: caseTitle,
@@ -1087,10 +1104,12 @@ function extractDigestFields(text: string) {
     area_of_law: cleanExtractedText(cleaned.match(/(?:AREA OF LAW|SUBJECT)\s*[:\-]\s*(.+)/i)?.[1] || ''),
     facts: fallbackFacts,
     procedural_history: proceduralHistory,
+    arguments_contentions: argumentsContentions,
     ratio_decidendi: ratio || ruling,
     doctrine,
     disposition,
     issues,
+    template_type: detectedTemplate,
   };
 }
 

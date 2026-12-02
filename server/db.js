@@ -134,7 +134,7 @@ export const TABLE_COLUMNS = {
   case_digests: [
     'id', 'user_id', 'subject_id', 'case_title', 'petitioner', 'respondent',
     'gr_number', 'decision_date', 'court', 'division', 'ponente', 'area_of_law',
-    'related_subject', 'facts', 'procedural_history', 'ratio_decidendi', 'doctrine',
+    'related_subject', 'facts', 'procedural_history', 'arguments_contentions', 'ratio_decidendi', 'doctrine',
     'application_analysis', 'disposition', 'personal_notes', 'source_url',
     'pdf_path', 'template_type', 'custom_sections', 'status', 'is_favorite', 'tags',
     'created_at', 'updated_at',

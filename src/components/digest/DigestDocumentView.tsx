@@ -12,11 +12,14 @@ interface DigestDocumentViewProps {
 export const DigestDocumentView: React.FC<DigestDocumentViewProps> = ({
   digest,
   profilePreferences,
+  templateOverride,
   customId = 'digest-printable-document',
   className = '',
 }) => {
   const hideEmpty = profilePreferences?.hide_empty_sections ?? false;
   const includePersonal = profilePreferences?.include_personal_notes ?? true;
+  const templateType = templateOverride || digest.template_type || 'standard';
+  const argumentsContentions = (digest as any).arguments_contentions || (digest as any).arguments || '';
 
   // Resolve issues and authorities from both model structures (client preview vs supabase joins)
   const resolvedIssues =
@@ -129,65 +132,80 @@ export const DigestDocumentView: React.FC<DigestDocumentViewProps> = ({
         </div>
       )}
 
-      {/* 1. FACTS (Always rendered if populated or hideEmpty=false) */}
-      {renderSection('I. Statement of Facts', digest.facts)}
-
-      {/* 2. PROCEDURAL HISTORY */}
-      {hasContent(digest.procedural_history) &&
-        renderSection('II. Procedural History', digest.procedural_history)}
-
-      {/* 3. ISSUES AND RULINGS - Fixed to always render all issues and rulings */}
-      {(!hideEmpty || resolvedIssues.length > 0) && (
-        <div className="mb-6">
-          <h3 className="font-serif font-bold text-base uppercase tracking-wider text-black border-b border-black/40 pb-1 mb-3">
-            {hasContent(digest.procedural_history) ? 'III. Issues & Ruling' : 'II. Issues & Ruling'}
-          </h3>
-
-          {resolvedIssues.length > 0 ? (
-            <div className="space-y-4">
-              {resolvedIssues.map((issue: any, index: number) => (
-                <div key={issue.id || index} className="space-y-2">
-                  <div
-                    className="flex items-start gap-2 font-semibold text-black leading-relaxed"
-                    data-pdf-keep-with-next
-                  >
-                    <span className="shrink-0 border-l-2 border-black pl-2 font-mono text-xs font-bold uppercase leading-relaxed text-black">
-                      Issue {index + 1}:
-                    </span>
-                    <span className="flex-1">{issue.issue_text}</span>
-                  </div>
-                  <div className="pl-4 border-l-2 border-black/40 py-1 ml-1">
-                    <div className="text-xs uppercase font-mono font-bold text-black/80 mb-1">
-                      Ruling:
+      {templateType === 'law_student' ? (
+        <>
+          {renderSection('I. Title and Citation', [
+            digest.case_title ? `Complete Case Title: ${digest.case_title}` : '',
+            digest.gr_number ? `G.R. Number: ${digest.gr_number}` : '',
+            digest.decision_date ? `Date of Promulgation: ${new Date(digest.decision_date).toLocaleDateString(undefined, { month: 'long', day: 'numeric', year: 'numeric' })}` : '',
+            digest.ponente ? `Ponente: ${digest.ponente}` : '',
+          ].filter(Boolean).join('\n'))}
+          {renderSection('II. Facts of the Case', digest.facts)}
+          {renderSection('III. Arguments / Contentions of the Parties', argumentsContentions)}
+          {(!hideEmpty || resolvedIssues.length > 0) && (
+            <div className="mb-6">
+              <h3 className="font-serif font-bold text-base uppercase tracking-wider text-black border-b border-black/40 pb-1 mb-3">IV. Issues</h3>
+              {resolvedIssues.length > 0 ? (
+                <div className="space-y-2">
+                  {resolvedIssues.map((issue: any, index: number) => (
+                    <div key={issue.id || index} className="text-black/90 leading-relaxed" data-pdf-avoid-break>
+                      <span className="font-semibold">{index + 1}. </span>{issue.issue_text}
                     </div>
-                    <div className="text-black/90 whitespace-pre-line text-justify leading-relaxed">
-                      {issue.ruling_text}
-                    </div>
-                  </div>
+                  ))}
                 </div>
-              ))}
+              ) : <p className="text-gray-400 italic text-xs">[No legal issues specified]</p>}
             </div>
-          ) : (
-            <p className="text-gray-400 italic text-xs">[No legal issues specified]</p>
           )}
-        </div>
+          {(!hideEmpty || resolvedIssues.some((i: any) => hasContent(i.ruling_text))) && (
+            <div className="mb-6">
+              <h3 className="font-serif font-bold text-base uppercase tracking-wider text-black border-b border-black/40 pb-1 mb-3">V. Ruling</h3>
+              {resolvedIssues.length > 0 ? (
+                <div className="space-y-3">
+                  {resolvedIssues.map((issue: any, index: number) => (
+                    <div key={issue.id || index} className="text-black/90 leading-relaxed whitespace-pre-line" data-pdf-avoid-break>
+                      <span className="font-semibold">{index + 1}. </span>{issue.ruling_text || '[Ruling not specified]'}
+                    </div>
+                  ))}
+                </div>
+              ) : <p className="text-gray-400 italic text-xs">[No ruling specified]</p>}
+            </div>
+          )}
+          {renderSection('VI. Ratio Decidendi / Legal Doctrines', digest.ratio_decidendi)}
+          {hasContent(digest.disposition) && renderSection('Disposition / Fallo', digest.disposition)}
+        </>
+      ) : (
+        <>
+          {renderSection('I. Statement of Facts', digest.facts)}
+          {hasContent(digest.procedural_history) && renderSection('II. Procedural History', digest.procedural_history)}
+          {(!hideEmpty || resolvedIssues.length > 0) && (
+            <div className="mb-6">
+              <h3 className="font-serif font-bold text-base uppercase tracking-wider text-black border-b border-black/40 pb-1 mb-3">
+                {hasContent(digest.procedural_history) ? 'III. Issues & Ruling' : 'II. Issues & Ruling'}
+              </h3>
+              {resolvedIssues.length > 0 ? (
+                <div className="space-y-4">
+                  {resolvedIssues.map((issue: any, index: number) => (
+                    <div key={issue.id || index} className="space-y-2">
+                      <div className="flex items-start gap-2 font-semibold text-black leading-relaxed" data-pdf-keep-with-next>
+                        <span className="shrink-0 border-l-2 border-black pl-2 font-mono text-xs font-bold uppercase leading-relaxed text-black">Issue {index + 1}:</span>
+                        <span className="flex-1">{issue.issue_text}</span>
+                      </div>
+                      <div className="pl-4 border-l-2 border-black/40 py-1 ml-1">
+                        <div className="text-xs uppercase font-mono font-bold text-black/80 mb-1">Ruling:</div>
+                        <div className="text-black/90 whitespace-pre-line text-justify leading-relaxed">{issue.ruling_text}</div>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              ) : <p className="text-gray-400 italic text-xs">[No legal issues specified]</p>}
+            </div>
+          )}
+          {hasContent(digest.ratio_decidendi) && renderSection('Ratio Decidendi (Legal Reasoning)', digest.ratio_decidendi)}
+          {hasContent(digest.doctrine) && renderSection('Legal Doctrine / Syllabi', digest.doctrine, true)}
+          {hasContent(digest.application_analysis) && renderSection('Application & Legal Analysis', digest.application_analysis)}
+          {hasContent(digest.disposition) && renderSection('Final Court Disposition', digest.disposition)}
+        </>
       )}
-
-      {/* 4. RATIO DECIDENDI */}
-      {hasContent(digest.ratio_decidendi) &&
-        renderSection('Ratio Decidendi (Legal Reasoning)', digest.ratio_decidendi)}
-
-      {/* 5. DOCTRINE */}
-      {hasContent(digest.doctrine) &&
-        renderSection('Legal Doctrine / Syllabi', digest.doctrine, true)}
-
-      {/* 6. APPLICATION & ANALYSIS */}
-      {hasContent(digest.application_analysis) &&
-        renderSection('Application & Legal Analysis', digest.application_analysis)}
-
-      {/* 7. DISPOSITION */}
-      {hasContent(digest.disposition) &&
-        renderSection('Final Court Disposition', digest.disposition)}
 
       {/* 8. LEGAL AUTHORITIES / CITATIONS */}
       {(!hideEmpty || resolvedAuthorities.length > 0) && (

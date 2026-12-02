@@ -230,9 +230,11 @@ export default function CaseDigestsListPage() {
           area_of_law: tracedFields.area_of_law || null,
           facts: tracedFields.facts || null,
           procedural_history: tracedFields.procedural_history || null,
+          arguments_contentions: tracedFields.arguments_contentions || tracedFields.arguments || null,
           ratio_decidendi: tracedFields.ratio_decidendi || null,
           doctrine: tracedFields.doctrine || null,
           disposition: tracedFields.disposition || null,
+          template_type: ['standard','fir','fird','recitation','law_student','custom'].includes(String(tracedFields.template_type)) ? tracedFields.template_type : 'standard',
         })
         .select()
         .single();

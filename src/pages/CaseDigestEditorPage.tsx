@@ -65,6 +65,7 @@ export default function CaseDigestEditorPage() {
   // Structured Text
   const [facts, setFacts] = useState('');
   const [proceduralHistory, setProceduralHistory] = useState('');
+  const [argumentsContentions, setArgumentsContentions] = useState('');
   const [ratioDecidendi, setRatioDecidendi] = useState('');
   const [doctrine, setDoctrine] = useState('');
   const [applicationAnalysis, setApplicationAnalysis] = useState('');
@@ -175,6 +176,7 @@ export default function CaseDigestEditorPage() {
           setTags(data.tags || []);
           setFacts(data.facts || '');
           setProceduralHistory(data.procedural_history || '');
+          setArgumentsContentions((data as any).arguments_contentions || '');
           setRatioDecidendi(data.ratio_decidendi || '');
           setDoctrine(data.doctrine || '');
           setApplicationAnalysis(data.application_analysis || '');
@@ -340,6 +342,7 @@ export default function CaseDigestEditorPage() {
         tags: tags,
         facts: (facts ?? '').trim() || null,
         procedural_history: (proceduralHistory ?? '').trim() || null,
+        arguments_contentions: (argumentsContentions ?? '').trim() || null,
         ratio_decidendi: (ratioDecidendi ?? '').trim() || null,
         doctrine: (doctrine ?? '').trim() || null,
         application_analysis: (applicationAnalysis ?? '').trim() || null,
@@ -462,8 +465,10 @@ export default function CaseDigestEditorPage() {
     setIfEmpty(areaOfLaw, setAreaOfLaw, fields.area_of_law);
     setIfEmpty(facts, setFacts, fields.facts);
     setIfEmpty(proceduralHistory, setProceduralHistory, fields.procedural_history);
+    setIfEmpty(argumentsContentions, setArgumentsContentions, fields.arguments_contentions || fields.arguments);
     setIfEmpty(ratioDecidendi, setRatioDecidendi, fields.ratio_decidendi);
     setIfEmpty(doctrine, setDoctrine, fields.doctrine);
+    setIfEmpty(applicationAnalysis, setApplicationAnalysis, fields.application_analysis);
     setIfEmpty(disposition, setDisposition, fields.disposition);
 
     const currentIssuesEmpty = issues.length === 1 && !issues[0].issue_text.trim() && !issues[0].ruling_text.trim();
@@ -515,6 +520,11 @@ export default function CaseDigestEditorPage() {
 
       applyExtractedFields(fields);
       if (!caseTitle.trim() && fields.case_title) setCaseTitle(String(fields.case_title).trim());
+      if (fields.template_type && ['standard','fir','fird','recitation','law_student','custom'].includes(String(fields.template_type))) {
+        setTemplateType(fields.template_type as any);
+      } else if (fields.arguments_contentions || fields.arguments) {
+        setTemplateType('law_student');
+      }
       setIsDirty(true);
       setActiveTab('editor');
       toast.success('PDF text extracted. Review and complete the form before saving.');
@@ -557,6 +567,7 @@ export default function CaseDigestEditorPage() {
     related_subject: relatedSubject,
     facts,
     procedural_history: proceduralHistory,
+    arguments_contentions: argumentsContentions,
     ratio_decidendi: ratioDecidendi,
     doctrine,
     application_analysis: applicationAnalysis,
@@ -761,6 +772,7 @@ export default function CaseDigestEditorPage() {
                       <SelectItem value="fir">Facts-Issue-Ruling (FIR)</SelectItem>
                       <SelectItem value="fird">Facts-Issue-Ruling-Doctrine (FIRD)</SelectItem>
                       <SelectItem value="recitation">Recitation Quick Format</SelectItem>
+                      <SelectItem value="law_student">Law Student Case Brief (Batiquin Format)</SelectItem>
                       <SelectItem value="custom">Custom Format</SelectItem>
                     </SelectContent>
                   </Select>
@@ -986,7 +998,7 @@ export default function CaseDigestEditorPage() {
           </Card>
 
           {/* Section C: Procedural History */}
-          {templateType === 'standard' && (
+          {(templateType === 'standard' || templateType === 'law_student') && (
             <Card className="border-border">
               <CardHeader className="pb-3">
                 <CardTitle className="text-base font-serif">C. Procedural History</CardTitle>
@@ -1000,6 +1012,27 @@ export default function CaseDigestEditorPage() {
                   }}
                   placeholder="Proceedings in the Trial Court (MTC/RTC), quasi-judicial agencies, Court of Appeals, and how the dispute reached the Supreme Court (e.g. Rule 45 / Rule 65)..."
                   rows={4}
+                  className="leading-relaxed"
+                />
+              </CardContent>
+            </Card>
+          )}
+
+          {/* Section C2: Arguments / Contentions */}
+          {templateType === 'law_student' && (
+            <Card className="border-border">
+              <CardHeader className="pb-3">
+                <CardTitle className="text-base font-serif">III. Arguments / Contentions of the Parties</CardTitle>
+              </CardHeader>
+              <CardContent className="space-y-2">
+                <Textarea
+                  value={argumentsContentions}
+                  onChange={(e) => {
+                    setArgumentsContentions(e.target.value);
+                    setIsDirty(true);
+                  }}
+                  placeholder="Summarize principal arguments/contentions of petitioners/appellants and respondents/appellees..."
+                  rows={5}
                   className="leading-relaxed"
                 />
               </CardContent>
@@ -1091,10 +1124,10 @@ export default function CaseDigestEditorPage() {
           </Card>
 
           {/* Section E: Ratio Decidendi */}
-          {templateType === 'standard' && (
+          {(templateType === 'standard' || templateType === 'law_student') && (
             <Card className="border-border">
               <CardHeader className="pb-3">
-                <CardTitle className="text-base font-serif">E. Ratio Decidendi (Legal Reasoning)</CardTitle>
+                <CardTitle className="text-base font-serif">{templateType === 'law_student' ? 'VI. Ratio Decidendi / Legal Doctrines' : 'E. Ratio Decidendi (Legal Reasoning)'}</CardTitle>
               </CardHeader>
               <CardContent className="space-y-2">
                 <Textarea
@@ -1103,8 +1136,8 @@ export default function CaseDigestEditorPage() {
                     setRatioDecidendi(e.target.value);
                     setIsDirty(true);
                   }}
-                  placeholder="Explain the indispensable legal justification behind the Court's ruling..."
-                  rows={4}
+                  placeholder="Explain the indispensable legal justification behind the Court's ruling and applicable doctrines..."
+                  rows={5}
                   className="leading-relaxed"
                 />
               </CardContent>
@@ -1154,10 +1187,10 @@ export default function CaseDigestEditorPage() {
           )}
 
           {/* Section H: Disposition */}
-          {templateType === 'standard' && (
+          {(templateType === 'standard' || templateType === 'law_student') && (
             <Card className="border-border">
               <CardHeader className="pb-3">
-                <CardTitle className="text-base font-serif">H. Final Disposition / Fallo</CardTitle>
+                <CardTitle className="text-base font-serif">{templateType === 'law_student' ? 'V. Ruling / Dispositive Portion' : 'H. Final Disposition / Fallo'}</CardTitle>
               </CardHeader>
               <CardContent className="space-y-2">
                 <Textarea
@@ -1167,7 +1200,7 @@ export default function CaseDigestEditorPage() {
                     setIsDirty(true);
                   }}
                   placeholder="e.g. WHEREFORE, the petition is GRANTED. The order of the RTC is REVERSED and SET ASIDE..."
-                  rows={2}
+                  rows={3}
                   className="leading-relaxed font-mono text-xs"
                 />
               </CardContent>

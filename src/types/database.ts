@@ -12,6 +12,7 @@ export type TemplateType =
   | 'fir' 
   | 'fird' 
   | 'recitation' 
+  | 'law_student'
   | 'custom';
 
 export type DigestStatus = 'draft' | 'completed';
@@ -86,6 +87,7 @@ export interface CaseDigest {
   related_subject: string | null;
   facts: string | null;
   procedural_history: string | null;
+  arguments_contentions: string | null;
   ratio_decidendi: string | null;
   doctrine: string | null;
   application_analysis: string | null;
