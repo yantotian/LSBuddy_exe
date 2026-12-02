@@ -7,8 +7,8 @@ const PAGE_FORMATS: Record<'A4' | 'Letter' | 'Legal', [number, number]> = {
   Legal: [215.9, 355.6],
 };
 
-const PAGE_MARGIN_X_MM = 20;
-const PAGE_MARGIN_Y_MM = 18;
+const PAGE_MARGIN_X_MM = 12.7; // 0.5 in
+const PAGE_MARGIN_Y_MM = 12.7; // 0.5 in
 const BREAK_SEARCH_MM = 24;
 const PRINT_DPI = 96;
 const HEADER_FONT_SIZE = 8;
@@ -370,10 +370,10 @@ export async function exportDigestToPDF(
   const documentTitle = meta.title?.trim() || 'Case Digest';
   const grNumber = meta.grNumber?.trim() || '';
   const totalPages = slices.length;
-  const headerTextY = PAGE_MARGIN_Y_MM - 9;
-  const headerLineY = PAGE_MARGIN_Y_MM - 4;
-  const footerLineY = pageHeight - PAGE_MARGIN_Y_MM + 3;
-  const footerTextY = pageHeight - PAGE_MARGIN_Y_MM + 7;
+  const headerTextY = PAGE_MARGIN_Y_MM - 6.5;
+  const headerLineY = PAGE_MARGIN_Y_MM - 3.5;
+  const footerLineY = pageHeight - PAGE_MARGIN_Y_MM + 3.5;
+  const footerTextY = pageHeight - PAGE_MARGIN_Y_MM + 6.5;
 
   pdf.setProperties({
     title: documentTitle,

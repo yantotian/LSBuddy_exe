@@ -148,7 +148,7 @@ export const DigestDocumentView: React.FC<DigestDocumentViewProps> = ({
               {resolvedIssues.length > 0 ? (
                 <div className="space-y-2">
                   {resolvedIssues.map((issue: any, index: number) => (
-                    <div key={issue.id || index} className="text-black/90 leading-relaxed" data-pdf-avoid-break>
+                    <div key={issue.id || index} className="text-black/90 leading-relaxed text-justify" data-pdf-avoid-break>
                       <span className="font-semibold">{index + 1}. </span>{issue.issue_text}
                     </div>
                   ))}
@@ -162,7 +162,7 @@ export const DigestDocumentView: React.FC<DigestDocumentViewProps> = ({
               {resolvedIssues.length > 0 ? (
                 <div className="space-y-3">
                   {resolvedIssues.map((issue: any, index: number) => (
-                    <div key={issue.id || index} className="text-black/90 leading-relaxed whitespace-pre-line" data-pdf-avoid-break>
+                    <div key={issue.id || index} className="text-black/90 leading-relaxed whitespace-pre-line text-justify" data-pdf-avoid-break>
                       <span className="font-semibold">{index + 1}. </span>{issue.ruling_text || '[Ruling not specified]'}
                     </div>
                   ))}
@@ -188,7 +188,7 @@ export const DigestDocumentView: React.FC<DigestDocumentViewProps> = ({
                     <div key={issue.id || index} className="space-y-2">
                       <div className="flex items-start gap-2 font-semibold text-black leading-relaxed" data-pdf-keep-with-next>
                         <span className="shrink-0 border-l-2 border-black pl-2 font-mono text-xs font-bold uppercase leading-relaxed text-black">Issue {index + 1}:</span>
-                        <span className="flex-1">{issue.issue_text}</span>
+                        <span className="flex-1 text-justify">{issue.issue_text}</span>
                       </div>
                       <div className="pl-4 border-l-2 border-black/40 py-1 ml-1">
                         <div className="text-xs uppercase font-mono font-bold text-black/80 mb-1">Ruling:</div>
@@ -244,7 +244,7 @@ export const DigestDocumentView: React.FC<DigestDocumentViewProps> = ({
           <h4 className="font-serif font-bold uppercase tracking-wider text-amber-900 print:text-black mb-1">
             Personal Recitation & Bar Exam Reminders
           </h4>
-          <div className="whitespace-pre-line leading-relaxed text-black/90">
+          <div className="whitespace-pre-line leading-relaxed text-black/90 text-justify">
             {digest.personal_notes}
           </div>
         </div>
