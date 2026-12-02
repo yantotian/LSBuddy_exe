@@ -1008,19 +1008,89 @@ async function blobFromOcrParams(params: any): Promise<Blob> {
   throw new Error('No image provided');
 }
 
+function cleanExtractedText(text: string): string {
+  return String(text || '')
+    .replace(/\r/g, '')
+    .replace(/\u00a0/g, ' ')
+    .replace(/[ \t]+/g, ' ')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+}
+
+function normalizeDate(value?: string | null): string {
+  if (!value) return '';
+  const parsed = new Date(value);
+  if (Number.isNaN(parsed.getTime())) return '';
+  return parsed.toISOString().slice(0, 10);
+}
+
+function extractNamedSection(text: string, labels: string[], stopLabels: string[]): string {
+  const labelRe = labels.map((l) => l.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|');
+  const stopRe = stopLabels.map((l) => l.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|');
+  const re = new RegExp(`(?:^|\\n)\\s*(?:${labelRe})\\s*[:\\-]?\\s*\\n?([\\s\\S]*?)(?=\\n\\s*(?:${stopRe})\\s*[:\\-]?\\s*(?:\\n|$)|$)`, 'i');
+  const m = text.match(re);
+  return cleanExtractedText(m?.[1] || '');
+}
+
+function splitIssues(text: string): Array<{ issue_text: string; ruling_text: string; sort_order: number }> {
+  const cleaned = cleanExtractedText(text);
+  if (!cleaned) return [];
+  const parts = cleaned
+    .split(/\n(?=(?:\d+[\).]|[IVX]+[\).]|Issue\s*\d+[:\).]|Whether\s))/i)
+    .map((p) => p.replace(/^(?:\d+[\).]|[IVX]+[\).]|Issue\s*\d+[:\).])\s*/i, '').trim())
+    .filter(Boolean);
+  const items = (parts.length > 0 ? parts : [cleaned]).slice(0, 12);
+  return items.map((issue, idx) => ({ issue_text: issue, ruling_text: '', sort_order: idx + 1 }));
+}
+
 function extractDigestFields(text: string) {
-  const titleMatch = text.match(/(?:CASE TITLE|TITLE|CASE)\s*[:\-]\s*(.+)/i);
-  const grMatch = text.match(/G\.?R\.?\s*(?:NO\.?)?\s*([0-9\-]+)/i);
-  const dateMatch = text.match(/(?:DECIDED|DATE|DECISION DATE)\s*[:\-]\s*([A-Za-z]+\s+\d{1,2},\s*\d{4})/i);
-  const ponenteMatch = text.match(/PONENTE\s*[:\-]\s*(.+)/i);
-  const areaMatch = text.match(/(?:AREA OF LAW|SUBJECT)\s*[:\-]\s*(.+)/i);
+  const cleaned = cleanExtractedText(text);
+  const top = cleaned.slice(0, 4000);
+  const lines = top.split('\n').map((l) => l.trim()).filter(Boolean);
+
+  const grMatch = cleaned.match(/\bG\.?\s*R\.?\s*Nos?\.?\s*([0-9A-Z,\-\s&]+?)(?=\n|,\s*(?:January|February|March|April|May|June|July|August|September|October|November|December)|\s{2,}|$)/i)
+    || cleaned.match(/\bG\.?\s*R\.?\s*No\.?\s*([A-Z]?\-?\d[\d\-]*)/i);
+  const dateMatch = cleaned.match(/\b(?:Promulgated|Decided|Dated)?\s*:?\s*((?:January|February|March|April|May|June|July|August|September|October|November|December)\s+\d{1,2},\s+\d{4})/i)
+    || cleaned.match(/\b(\d{1,2}\s+(?:January|February|March|April|May|June|July|August|September|October|November|December)\s+\d{4})/i);
+  const ponenteMatch = cleaned.match(/\b([A-Z][A-Z?.\-'\s]{2,40}),\s*J\.?\s*:?/);
+
+  const caseTitleLine = lines.find((l) => /\bvs?\.?\b/i.test(l) && l.length < 220)
+    || lines.find((l) => /^[A-Z0-9 ,.'\-()]+$/.test(l) && /\bvs?\.?\b/i.test(l))
+    || '';
+  const partyMatch = caseTitleLine.match(/^(.*?\bvs?\.?\b.*?)\,?\s*(?:G\.?\s*R\.?|$)/i);
+  const caseTitle = cleanExtractedText(partyMatch?.[1] || caseTitleLine || '').replace(/\s+/g, ' ');
+  const splitParties = caseTitle.split(/\bvs?\.?\b/i);
+  const petitioner = cleanExtractedText(splitParties[0] || '').replace(/[,:;\-]+$/, '');
+  const respondent = cleanExtractedText(splitParties.slice(1).join(' v. ') || '').replace(/^(?:s\.?\s*)/i, '').replace(/[,:;\-]+$/, '');
+
+  const facts = extractNamedSection(cleaned, ['FACTS', 'STATEMENT OF FACTS', 'ANTECEDENT FACTS', 'FACTUAL ANTECEDENTS'], ['ISSUE', 'ISSUES', 'RULING', 'HELD', 'DISCUSSION', 'DECISION', 'WHEREFORE', 'FALLO', 'DISPOSITION', 'DOCTRINE', 'RATIO DECIDENDI']);
+  const issuesText = extractNamedSection(cleaned, ['ISSUE', 'ISSUES', 'ISSUE/S', 'STATEMENT OF ISSUES'], ['RULING', 'HELD', 'DISCUSSION', 'RATIO DECIDENDI', 'DOCTRINE', 'DISPOSITION', 'WHEREFORE', 'FALLO', 'DECISION']);
+  const ruling = extractNamedSection(cleaned, ['RULING', 'HELD', 'COURT\'S RULING', 'OUR RULING', 'DISCUSSION'], ['DISPOSITION', 'WHEREFORE', 'FALLO', 'SO ORDERED', 'DOCTRINE']);
+  const doctrine = extractNamedSection(cleaned, ['DOCTRINE', 'LEGAL DOCTRINE'], ['FACTS', 'ISSUE', 'ISSUES', 'RULING', 'DISPOSITION', 'WHEREFORE', 'FALLO']);
+  const ratio = extractNamedSection(cleaned, ['RATIO DECIDENDI', 'RATIO'], ['DISPOSITION', 'WHEREFORE', 'FALLO', 'DOCTRINE']);
+  const disposition = extractNamedSection(cleaned, ['DISPOSITION', 'WHEREFORE', 'FALLO', 'DECISION'], []);
+  const proceduralHistory = extractNamedSection(cleaned, ['PROCEDURAL HISTORY', 'PROCEDURAL ANTECEDENTS', 'ANTECEDENTS'], ['FACTS', 'ISSUE', 'ISSUES', 'RULING', 'DISCUSSION', 'WHEREFORE', 'DISPOSITION']);
+
+  const issues = splitIssues(issuesText);
+  if (issues.length > 0 && ruling) {
+    issues[0].ruling_text = issues.length === 1 ? ruling : issues[0].ruling_text;
+  }
+
+  const fallbackFacts = facts || cleanExtractedText(cleaned.slice(0, 12000));
   return {
-    case_title: titleMatch?.[1]?.trim() || '',
-    gr_number: grMatch?.[1]?.trim() || '',
-    decision_date: dateMatch ? new Date(dateMatch[1]).toISOString().slice(0, 10) : '',
-    ponente: ponenteMatch?.[1]?.trim() || '',
-    area_of_law: areaMatch?.[1]?.trim() || '',
-    facts: text.slice(0, 20000),
+    case_title: caseTitle,
+    petitioner,
+    respondent,
+    gr_number: cleanExtractedText(grMatch?.[1] || '').replace(/\s+/g, ' '),
+    decision_date: normalizeDate(dateMatch?.[1]),
+    ponente: cleanExtractedText(ponenteMatch?.[1] || '').replace(/\s+/g, ' '),
+    area_of_law: cleanExtractedText(cleaned.match(/(?:AREA OF LAW|SUBJECT)\s*[:\-]\s*(.+)/i)?.[1] || ''),
+    facts: fallbackFacts,
+    procedural_history: proceduralHistory,
+    ratio_decidendi: ratio || ruling,
+    doctrine,
+    disposition,
+    issues,
   };
 }
 
@@ -1054,10 +1124,26 @@ const functions = {
         const bucket = String(params.bucket || 'documents');
         const { data, error } = await client.storage.from(bucket).download(path);
         if (error || !data) return { data: null, error: { message: error?.message || 'File not found' } };
-        const pdf = await import('pdf-parse');
-        const parse = (pdf as any).default || pdf;
-        const result = await parse(await data.arrayBuffer());
-        const text = String(result?.text || '');
+        const mod = await import('pdf-parse');
+        const PDFParse = (mod as any).PDFParse || (mod as any).default?.PDFParse || (mod as any).default;
+        let text = '';
+        if (PDFParse && typeof PDFParse === 'function') {
+          try {
+            const parser = new PDFParse({ data: await data.arrayBuffer() });
+            const result = await parser.getText();
+            text = String(result?.text || '');
+            if (typeof parser.destroy === 'function') await parser.destroy();
+          } catch {
+            // fall through to legacy call shape
+          }
+        }
+        if (!text) {
+          const legacy = (mod as any).default || (mod as any);
+          if (typeof legacy === 'function') {
+            const result = await legacy(await data.arrayBuffer());
+            text = String(result?.text || '');
+          }
+        }
         return { data: { text, fields: extractDigestFields(text) }, error: null };
       }
       return { data: null, error: { message: `Function ${name} is not available online` } };

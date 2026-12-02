@@ -11,8 +11,9 @@ import {
   Save,
   Star,
   Trash2,
+  Upload,
 } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { toast } from 'sonner';
 import { DigestDocumentView } from '@/components/digest/DigestDocumentView';
@@ -96,8 +97,10 @@ export default function CaseDigestEditorPage() {
   const [loading, setLoading] = useState(isEditing);
   const [saving, setSaving] = useState(false);
   const [exporting, setExporting] = useState(false);
+  const [extracting, setExtracting] = useState(false);
   const [activeTab, setActiveTab] = useState<'editor' | 'preview'>('editor');
   const [isDirty, setIsDirty] = useState(false);
+  const pdfInputRef = useRef<HTMLInputElement | null>(null);
 
   // Load user subjects
   useEffect(() => {
@@ -445,6 +448,82 @@ export default function CaseDigestEditorPage() {
     }
   };
 
+  const applyExtractedFields = (fields: any) => {
+    if (!fields || typeof fields !== 'object') return;
+    const setIfEmpty = (current: string, setter: (v: string) => void, value: any) => {
+      if (!current.trim() && value && String(value).trim()) setter(String(value).trim());
+    };
+    setIfEmpty(caseTitle, setCaseTitle, fields.case_title);
+    setIfEmpty(petitioner, setPetitioner, fields.petitioner);
+    setIfEmpty(respondent, setRespondent, fields.respondent);
+    setIfEmpty(grNumber, setGrNumber, fields.gr_number);
+    setIfEmpty(decisionDate, setDecisionDate, fields.decision_date);
+    setIfEmpty(ponente, setPonente, fields.ponente);
+    setIfEmpty(areaOfLaw, setAreaOfLaw, fields.area_of_law);
+    setIfEmpty(facts, setFacts, fields.facts);
+    setIfEmpty(proceduralHistory, setProceduralHistory, fields.procedural_history);
+    setIfEmpty(ratioDecidendi, setRatioDecidendi, fields.ratio_decidendi);
+    setIfEmpty(doctrine, setDoctrine, fields.doctrine);
+    setIfEmpty(disposition, setDisposition, fields.disposition);
+
+    const currentIssuesEmpty = issues.length === 1 && !issues[0].issue_text.trim() && !issues[0].ruling_text.trim();
+    if (currentIssuesEmpty && Array.isArray(fields.issues) && fields.issues.length > 0) {
+      setIssues(
+        fields.issues
+          .filter((i: any) => i && String(i.issue_text || '').trim())
+          .slice(0, 12)
+          .map((i: any, idx: number) => ({
+            issue_text: String(i.issue_text).trim(),
+            ruling_text: String(i.ruling_text || '').trim(),
+            sort_order: idx + 1,
+          }))
+      );
+    }
+  };
+
+  const handlePdfImport = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    if (!file.name.toLowerCase().endsWith('.pdf')) {
+      toast.error('Please select a PDF file');
+      if (pdfInputRef.current) pdfInputRef.current.value = '';
+      return;
+    }
+
+    setExtracting(true);
+    try {
+      const objectPath = `${user?.id || 'anon'}/case_digests/imports/${Date.now()}_${file.name}`;
+      const { data: uploadData, error: uploadErr } = await supabase.storage
+        .from('documents')
+        .upload(objectPath, file, { upsert: true });
+      if (uploadErr) throw uploadErr;
+      const uploadedPath = uploadData?.path || objectPath;
+
+      const { data: extractData, error: extractErr } = await supabase.functions.invoke(
+        'extract-case-digest',
+        { body: { path: uploadedPath, bucket: 'documents' } }
+      );
+      if (extractErr) throw extractErr;
+
+      const fields = extractData?.data?.fields;
+      if (!fields) {
+        toast.error('No readable text was extracted from the PDF');
+        return;
+      }
+
+      applyExtractedFields(fields);
+      if (!caseTitle.trim() && fields.case_title) setCaseTitle(String(fields.case_title).trim());
+      setIsDirty(true);
+      setActiveTab('editor');
+      toast.success('PDF text extracted. Review and complete the form before saving.');
+    } catch (err: any) {
+      toast.error('Failed to extract PDF digest: ' + (err?.message || err));
+    } finally {
+      setExtracting(false);
+      if (pdfInputRef.current) pdfInputRef.current.value = '';
+    }
+  };
+
   // Digest object preview representation
   const mappedIssues = issues.map((i, idx) => ({
     id: `preview-issue-${idx}`,
@@ -529,11 +608,32 @@ export default function CaseDigestEditorPage() {
             <p className="text-xs text-muted-foreground">
               Non-AI Manual Legal Briefing Studio &bull; Philippine Jurisprudence
             </p>
+            <p className="text-[11px] text-muted-foreground">
+              Upload a PDF to auto-fill empty fields; review extracted text before saving.
+            </p>
           </div>
         </div>
 
         {/* Action Buttons */}
         <div className="flex flex-wrap items-center gap-2">
+          <input
+            ref={pdfInputRef}
+            type="file"
+            accept="application/pdf"
+            className="hidden"
+            onChange={handlePdfImport}
+          />
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => pdfInputRef.current?.click()}
+            disabled={extracting}
+            className="text-xs"
+          >
+            {extracting ? <Loader2 className="h-3.5 w-3.5 mr-1.5 animate-spin" /> : <Upload className="h-3.5 w-3.5 mr-1.5" />}
+            {extracting ? 'Extracting...' : 'Upload PDF to Autofill'}
+          </Button>
+
           <Button
             variant="ghost"
             size="icon"

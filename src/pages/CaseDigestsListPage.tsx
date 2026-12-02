@@ -216,15 +216,35 @@ export default function CaseDigestsListPage() {
           status: 'completed',
           pdf_path: uploadedPath,
           tags: [],
+          petitioner: tracedFields.petitioner || null,
+          respondent: tracedFields.respondent || null,
           gr_number: tracedFields.gr_number || null,
           decision_date: tracedFields.decision_date || null,
           ponente: tracedFields.ponente || null,
           area_of_law: tracedFields.area_of_law || null,
           facts: tracedFields.facts || null,
+          procedural_history: tracedFields.procedural_history || null,
+          ratio_decidendi: tracedFields.ratio_decidendi || null,
+          doctrine: tracedFields.doctrine || null,
+          disposition: tracedFields.disposition || null,
         })
         .select()
         .single();
       if (insertErr) throw insertErr;
+
+      const tracedIssues = Array.isArray(tracedFields.issues)
+        ? tracedFields.issues
+            .filter((i: any) => i && String(i.issue_text || '').trim())
+            .map((i: any, idx: number) => ({
+              case_digest_id: inserted.id,
+              issue_text: String(i.issue_text).trim(),
+              ruling_text: String(i.ruling_text || '').trim() || 'Ruling not specified',
+              sort_order: idx + 1,
+            }))
+        : [];
+      if (tracedIssues.length > 0) {
+        await supabase.from('case_digest_issues').insert(tracedIssues);
+      }
 
       toast.success('PDF case digest uploaded and traced');
       await fetchData();
