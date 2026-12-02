@@ -1011,25 +1011,123 @@ async function blobFromOcrParams(params: any): Promise<Blob> {
 function cleanExtractedText(text: string): string {
   return String(text || '')
     .replace(/\r/g, '')
+    .replace(/\f/g, '\n')
     .replace(/\u00a0/g, ' ')
+    // Drop page footers/headers injected by the PDF renderer (e.g. "-- 3 of 7 --", "Page 3").
+    .replace(/^\s*[-–—]+\s*\d+\s*(?:\/|of)\s*\d+\s*[-–—]+\s*$/gim, '')
+    .replace(/^\s*Page\s+\d+(?:\s*(?:\/|of)\s*\d+)?\s*$/gim, '')
     .replace(/[ \t]+/g, ' ')
     .replace(/\n{3,}/g, '\n\n')
     .trim();
 }
 
+const MONTHS: Record<string, string> = {
+  january: '01', february: '02', march: '03', april: '04', may: '05', june: '06',
+  july: '07', august: '08', september: '09', october: '10', november: '11', december: '12',
+};
+
 function normalizeDate(value?: string | null): string {
-  if (!value) return '';
-  const parsed = new Date(value);
+  const s = String(value || '').trim();
+  if (!s) return '';
+  let m = s.match(/^([A-Za-z]+)\s+(\d{1,2}),?\s+(\d{4})$/);
+  if (m) {
+    const mo = MONTHS[m[1].toLowerCase()];
+    if (mo) return `${m[3]}-${mo}-${m[2].padStart(2, '0')}`;
+  }
+  m = s.match(/^(\d{1,2})\s+([A-Za-z]+)\s+(\d{4})$/);
+  if (m) {
+    const mo = MONTHS[m[2].toLowerCase()];
+    if (mo) return `${m[3]}-${mo}-${m[1].padStart(2, '0')}`;
+  }
+  m = s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})$/);
+  if (m) return `${m[1]}-${m[2].padStart(2, '0')}-${m[3].padStart(2, '0')}`;
+  const parsed = new Date(s);
   if (Number.isNaN(parsed.getTime())) return '';
-  return parsed.toISOString().slice(0, 10);
+  const y = parsed.getFullYear();
+  const mo = String(parsed.getMonth() + 1).padStart(2, '0');
+  const d = String(parsed.getDate()).padStart(2, '0');
+  return `${y}-${mo}-${d}`;
+}
+
+function escapeRegExp(s: string): string {
+  return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+/** Required "II." prefix core (outlined digests). */
+const HEADING_PREFIX_CORE = '(?:[IVXLC]+[\\).]\\s*)';
+/** Optional variant — also matches bare "FACTS:" headings. */
+const HEADING_PREFIX_OPT = `(?:${HEADING_PREFIX_CORE})?`;
+
+/**
+ * Matches a section heading at line start. The label must be followed by a
+ * colon/dash/slash or end-of-line, so a wrapped word like "\ndisposition (whether..."
+ * is never mistaken for the "VII. Disposition" heading.
+ *
+ * `prefixMode: 'required'` anchors to outlined headings (II., IV., ...) and avoids
+ * latching onto an incidental body line that happens to start with a label word.
+ */
+function headingRe(labels: string[], prefixMode: 'required' | 'optional' = 'optional'): RegExp {
+  const labelRe = labels.map(escapeRegExp).join('|');
+  const prefix = prefixMode === 'required' ? HEADING_PREFIX_CORE : HEADING_PREFIX_OPT;
+  return new RegExp(`^\\s*${prefix}(?:${labelRe})(?:\\s*[:\\-/]\\s*|\\s*\\n)`, 'gim');
 }
 
 function extractNamedSection(text: string, labels: string[], stopLabels: string[]): string {
-  const labelRe = labels.map((l) => l.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|');
-  const stopRe = stopLabels.map((l) => l.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|');
-  const re = new RegExp(`(?:^|\\n)\\s*(?:${labelRe})\\s*[:\\-]?\\s*\\n?([\\s\\S]*?)(?=\\n\\s*(?:${stopRe})\\s*[:\\-]?\\s*(?:\\n|$)|$)`, 'i');
+  // Prefer an outlined (roman-prefixed) heading; fall back to a bare label.
+  let start = headingRe(labels, 'required').exec(text);
+  if (!start) start = headingRe(labels, 'optional').exec(text);
+  if (!start) return '';
+  const bodyStart = start.index + start[0].length;
+  let bodyEnd = text.length;
+  if (stopLabels.length > 0) {
+    const stop = headingRe(stopLabels, 'optional');
+    stop.lastIndex = bodyStart;
+    const stopMatch = stop.exec(text);
+    if (stopMatch) bodyEnd = stopMatch.index;
+  }
+  return cleanExtractedText(text.slice(bodyStart, bodyEnd));
+}
+
+/** Reads a "Label: value" bullet, joining lines wrapped by the PDF renderer. */
+function extractBulletValue(text: string, labels: string[]): string {
+  const labelRe = labels.map(escapeRegExp).join('|');
+  const re = new RegExp(
+    `(?:^|\\n)\\s*(?:[•●▪‣⁃*]\\s*)?(?:${labelRe})\\s*[:\\-]\\s*([\\s\\S]*?)(?=\\n\\s*(?:[•●▪‣⁃*]|[IVXLC]+\\.|\\d+\\.)|\\n?\\s*$)`,
+    'i'
+  );
   const m = text.match(re);
-  return cleanExtractedText(m?.[1] || '');
+  return cleanExtractedText(m?.[1] || '').replace(/\s+/g, ' ').trim();
+}
+
+const NON_NAME_WORDS = /^(supreme|court|the|division|en banc|sitting|associate|chief justice|first|second|third|fourth|fifth)/i;
+
+function extractPonente(text: string): string {
+  const base = "([A-Z][A-Za-zÀ-ÿ.'\\-]*(?:\\s+[A-Z][A-Za-zÀ-ÿ.'\\-]*)*(?:,\\s*(?:Jr|Sr|II|III)\\.?)?)";
+  const suffix = "(\\s*,\\s*J\\.?)?";
+  const candidates = [
+    new RegExp(`\\bDecided by\\s+${base}${suffix}`, 'i'),
+    new RegExp(`\\bPonente\\s*:?\\s*${base}${suffix}`, 'i'),
+    new RegExp(`\\b${base}\\s*,\\s*J\\.?`, 'i'),
+  ];
+  for (const re of candidates) {
+    const m = text.match(re);
+    if (!m?.[1]) continue;
+    const name = cleanExtractedText(m[1]).replace(/\s+/g, ' ');
+    if (!name || NON_NAME_WORDS.test(name)) continue;
+    const tail = cleanExtractedText(m[2] || '').replace(/\s+/g, ' ');
+    return `${name}${tail}`.replace(/\s+,/g, ',').replace(/\s+/g, ' ').trim();
+  }
+  return '';
+}
+
+const ROLE_SUFFIX = /,?\s*(Petitioners?|Respondents?|Plaintiffs?|Defendants?|Appellants?|Appellees?)\s*,?\s*$/i;
+
+function stripPartyRole(value: string): string {
+  return cleanExtractedText(value)
+    .replace(/\s+/g, ' ')
+    .replace(ROLE_SUFFIX, '')
+    .replace(/[,:;\-]+$/, '')
+    .trim();
 }
 
 function splitIssues(text: string): Array<{ issue_text: string; ruling_text: string; sort_order: number }> {
@@ -1061,25 +1159,40 @@ function extractDigestFields(text: string) {
     || cleaned.match(/\bG\.?\s*R\.?\s*No\.?\s*([A-Z]?\-?\d[\d\-]*)/i);
   const dateMatch = cleaned.match(/\b(?:Promulgated|Decided|Dated)?\s*:?\s*((?:January|February|March|April|May|June|July|August|September|October|November|December)\s+\d{1,2},\s+\d{4})/i)
     || cleaned.match(/\b(\d{1,2}\s+(?:January|February|March|April|May|June|July|August|September|October|November|December)\s+\d{4})/i);
-  const ponenteMatch = cleaned.match(/\b([A-Z][A-Z?.\-'\s]{2,40}),\s*J\.?\s*:?/);
 
-  const caseTitleLine = lines.find((l) => /\bvs?\.?\b/i.test(l) && l.length < 220)
+  const titleBullet = extractBulletValue(cleaned, ['Complete Case Title', 'Case Title']);
+  const caseTitleLine = titleBullet
+    || lines.find((l) => /\bvs?\.?\b/i.test(l) && l.length < 220)
     || lines.find((l) => /^[A-Z0-9 ,.'\-()]+$/.test(l) && /\bvs?\.?\b/i.test(l))
     || '';
-  const partyMatch = caseTitleLine.match(/^(.*?\bvs?\.?\b.*?)\,?\s*(?:G\.?\s*R\.?|$)/i);
-  const caseTitle = cleanExtractedText(partyMatch?.[1] || caseTitleLine || '').replace(/\s+/g, ' ');
-  const splitParties = caseTitle.split(/\bvs?\.?\b/i);
-  const petitioner = cleanExtractedText(splitParties[0] || '').replace(/[,:;\-]+$/, '');
-  const respondent = cleanExtractedText(splitParties.slice(1).join(' v. ') || '').replace(/^(?:s\.?\s*)/i, '').replace(/[,:;\-]+$/, '');
+  const caseTitle = cleanExtractedText(caseTitleLine)
+    .replace(/^G\.?\s*R\.?\s*Nos?\s*\.?\s*[0-9A-Z,\-\s&]*?\(/i, '')
+    .replace(/\)+$/, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+  const splitParties = caseTitle.split(/\s+(?:vs?\.?|versus)\s+/i);
+  const petitioner = stripPartyRole(splitParties[0] || '');
+  const respondent = stripPartyRole(splitParties.slice(1).join(' v. '));
+  // Match seed-data style ("Oposa v. Factoran, Jr.") — no "Petitioners/Respondents" roles.
+  const fullCaseTitle = petitioner && respondent ? `${petitioner} v. ${respondent}` : caseTitle;
 
-  const facts = extractNamedSection(cleaned, ['FACTS OF THE CASE', 'FACTS', 'STATEMENT OF FACTS', 'ANTECEDENT FACTS', 'FACTUAL ANTECEDENTS'], ['ARGUMENTS / CONTENTIONS OF THE PARTIES', 'ARGUMENTS/CONTENTION', 'ARGUMENTS', 'CONTENTIONS', 'ISSUE', 'ISSUES', 'RULING', 'HELD', 'DISCUSSION', 'DECISION', 'WHEREFORE', 'FALLO', 'DISPOSITION', 'DOCTRINE', 'RATIO DECIDENDI']);
-  const argumentsContentions = extractNamedSection(cleaned, ['ARGUMENTS / CONTENTIONS OF THE PARTIES', 'ARGUMENTS/CONTENTIONS OF THE PARTIES', 'ARGUMENTS AND CONTENTIONS', 'ARGUMENTS', 'CONTENTIONS'], ['ISSUE', 'ISSUES', 'RULING', 'HELD', 'RATIO DECIDENDI', 'DECISION', 'WHEREFORE', 'DISPOSITION']);
-  const issuesText = extractNamedSection(cleaned, ['ISSUE', 'ISSUES', 'ISSUE/S', 'STATEMENT OF ISSUES'], ['RULING', 'HELD', 'DISCUSSION', 'RATIO DECIDENDI', 'DOCTRINE', 'DISPOSITION', 'WHEREFORE', 'FALLO', 'DECISION']);
+  const grBullet = extractBulletValue(cleaned, ['G.R. Number', 'GR Number']);
+  const grNumber = cleanExtractedText(
+    grBullet.match(/\bG\.?\s*R\.?\s*Nos?\s*\.?\s*([0-9][0-9,\-]*)/i)?.[1] || grMatch?.[1] || ''
+  ).replace(/\s+/g, ' ').replace(/[,\s]+$/, '');
+
+  const dateBullet = extractBulletValue(cleaned, ['Date of Promulgation', 'Promulgation Date', 'Date of Decision', 'Decision Date', 'Date Promulgated']);
+  const decisionDate = normalizeDate(dateBullet) || normalizeDate(dateMatch?.[1]);
+  const ponente = extractPonente(cleaned);
+
+  const facts = extractNamedSection(cleaned, ['FACTS OF THE CASE', 'FACTS', 'STATEMENT OF FACTS', 'ANTECEDENT FACTS', 'FACTUAL ANTECEDENTS'], ['ARGUMENTS / CONTENTIONS OF THE PARTIES', 'ARGUMENTS/CONTENTIONS OF THE PARTIES', 'ARGUMENTS', 'CONTENTIONS', 'ISSUES', 'ISSUE', 'RULING', 'HELD', 'DISCUSSION', 'DECISION', 'WHEREFORE', 'FALLO', 'DISPOSITION', 'DOCTRINE', 'RATIO DECIDENDI']);
+  const argumentsContentions = extractNamedSection(cleaned, ['ARGUMENTS / CONTENTIONS OF THE PARTIES', 'ARGUMENTS/CONTENTIONS OF THE PARTIES', 'ARGUMENTS AND CONTENTIONS', 'ARGUMENTS', 'CONTENTIONS'], ['ISSUES', 'ISSUE', 'RULING', 'HELD', 'RATIO DECIDENDI', 'DECISION', 'WHEREFORE', 'DISPOSITION']);
+  const issuesText = extractNamedSection(cleaned, ['ISSUES', 'ISSUE/S', 'ISSUE', 'STATEMENT OF ISSUES'], ['RULING', 'HELD', 'DISCUSSION', 'RATIO DECIDENDI', 'DOCTRINE', 'DISPOSITION', 'WHEREFORE', 'FALLO', 'DECISION']);
   const ruling = extractNamedSection(cleaned, ['RULING', 'HELD', 'COURT\'S RULING', 'OUR RULING', 'DISCUSSION'], ['RATIO DECIDENDI / LEGAL DOCTRINES', 'RATIO DECIDENDI', 'DISPOSITION', 'WHEREFORE', 'FALLO', 'SO ORDERED', 'DOCTRINE']);
-  const doctrine = extractNamedSection(cleaned, ['DOCTRINE', 'LEGAL DOCTRINE'], ['FACTS', 'ISSUE', 'ISSUES', 'RULING', 'DISPOSITION', 'WHEREFORE', 'FALLO']);
+  const doctrine = extractNamedSection(cleaned, ['DOCTRINE', 'LEGAL DOCTRINE'], ['FACTS', 'ISSUES', 'ISSUE', 'RULING', 'DISPOSITION', 'WHEREFORE', 'FALLO']);
   const ratio = extractNamedSection(cleaned, ['RATIO DECIDENDI / LEGAL DOCTRINES', 'RATIO DECIDENDI', 'RATIO'], ['DISPOSITION', 'WHEREFORE', 'FALLO', 'DOCTRINE']);
-  const disposition = extractNamedSection(cleaned, ['DISPOSITION', 'WHEREFORE', 'FALLO', 'DECISION'], []);
-  const proceduralHistory = extractNamedSection(cleaned, ['PROCEDURAL HISTORY', 'PROCEDURAL ANTECEDENTS', 'ANTECEDENTS'], ['FACTS', 'ARGUMENTS', 'ISSUE', 'ISSUES', 'RULING', 'DISCUSSION', 'WHEREFORE', 'DISPOSITION']);
+  const disposition = extractNamedSection(cleaned, ['DISPOSITION', 'WHEREFORE', 'FALLO'], ['RELATED NOTES', 'BAR EXAMINATION POINTERS', 'APPENDIX', 'ANNEX', 'AUTHORITIES']);
+  const proceduralHistory = extractNamedSection(cleaned, ['PROCEDURAL HISTORY', 'PROCEDURAL ANTECEDENTS', 'ANTECEDENTS'], ['FACTS', 'ARGUMENTS', 'ISSUES', 'ISSUE', 'RULING', 'DISCUSSION', 'WHEREFORE', 'DISPOSITION']);
 
   const issues = splitIssues(issuesText);
   const rulingItems = splitNumberedItems(ruling);
@@ -1093,15 +1206,16 @@ function extractDigestFields(text: string) {
   }
 
   const detectedTemplate = argumentsContentions || /I\.\s*Title and Citation/i.test(cleaned) || /VI\.\s*Ratio Decidendi/i.test(cleaned) ? 'law_student' : 'standard';
-  const fallbackFacts = facts || cleanExtractedText(cleaned.slice(0, 12000));
+  // Never dump the whole document into "facts" for outlined digests — empty lets the user fill it in.
+  const fallbackFacts = facts || (detectedTemplate === 'standard' ? cleanExtractedText(cleaned.slice(0, 8000)) : '');
   return {
-    case_title: caseTitle,
+    case_title: fullCaseTitle,
     petitioner,
     respondent,
-    gr_number: cleanExtractedText(grMatch?.[1] || '').replace(/\s+/g, ' '),
-    decision_date: normalizeDate(dateMatch?.[1]),
-    ponente: cleanExtractedText(ponenteMatch?.[1] || '').replace(/\s+/g, ' '),
-    area_of_law: cleanExtractedText(cleaned.match(/(?:AREA OF LAW|SUBJECT)\s*[:\-]\s*(.+)/i)?.[1] || ''),
+    gr_number: grNumber,
+    decision_date: decisionDate,
+    ponente,
+    area_of_law: cleanExtractedText(cleaned.match(/(?:AREA OF LAW|SUBJECT)\s*[:\-]\s*([^;]+)/i)?.[1] || ''),
     facts: fallbackFacts,
     procedural_history: proceduralHistory,
     arguments_contentions: argumentsContentions,
