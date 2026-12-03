@@ -1,15 +1,12 @@
 import {
-  Box,
   ChevronLeft,
   ChevronRight,
-  Clock,
   Edit2,
   Eye,
-  Flame,
   Layers,
   Play,
-  RotateCcw,
   ScrollText,
+  Search,
   Trash2,
 } from 'lucide-react';
 import { useEffect, useState } from 'react';
@@ -43,47 +40,35 @@ const PHILIPPINE_CODAL_BOOKS = [
   { id: 'other', name: 'Custom Statutory Enactment', category: 'Civil Law' },
 ];
 
-const LEITNER_BOXES = [
-  { level: 1, name: 'Box 1', label: 'Daily Review', intervalDays: 1, desc: 'New & unmemorized codal rules', color: 'border-red-500/40 text-red-600 bg-red-50/50 dark:bg-red-950/20' },
-  { level: 2, name: 'Box 2', label: 'Every 2 Days', intervalDays: 2, desc: 'Recalled once, needs consolidation', color: 'border-amber-500/40 text-amber-600 bg-amber-50/50 dark:bg-amber-950/20' },
-  { level: 3, name: 'Box 3', label: 'Every 4 Days', intervalDays: 4, desc: 'Elements & exceptions remembered', color: 'border-blue-500/40 text-blue-600 bg-blue-50/50 dark:bg-blue-950/20' },
-  { level: 4, name: 'Box 4', label: 'Weekly (7d)', intervalDays: 7, desc: 'Strong recitation recall', color: 'border-purple-500/40 text-purple-600 bg-purple-50/50 dark:bg-purple-950/20' },
-  { level: 5, name: 'Box 5', label: 'Mastered (14d)', intervalDays: 14, desc: 'Permanent bar exam memory', color: 'border-emerald-500/40 text-emerald-600 bg-emerald-50/50 dark:bg-emerald-950/20' },
-];
 
 const SEED_CODAL_CARDS = [
   {
     deck_name: 'Civil Code of the Philippines',
     category: 'Civil Law',
-    leitner_box: 1,
     front_text: 'Article 1156, Civil Code of the Philippines\n(Concept of Obligation)',
     back_text: 'An obligation is a juridical necessity to give, to do or not to do.\n\nRequisites:\n1. Active Subject (Creditor / Obligee) - Has the right to demand.\n2. Passive Subject (Debtor / Obligor) - Bound to perform.\n3. Prestation (Object) - Conduct to be observed.\n4. Efficient Cause (Juridical Tie / Vinculum Juris) - The legal relation binding the parties.',
   },
   {
     deck_name: 'Civil Code of the Philippines',
     category: 'Civil Law',
-    leitner_box: 1,
     front_text: 'Article 19, Civil Code of the Philippines\n(Principle of Abuse of Rights)',
     back_text: 'Every person must, in the exercise of his rights and in the performance of his duties, act with justice, give everyone his due, and observe honesty and good faith.\n\nElements:\n1. Legal right or duty exists.\n2. Right exercised in bad faith.\n3. Sole intent to prejudice or injure another.',
   },
   {
     deck_name: 'Civil Code of the Philippines',
     category: 'Civil Law',
-    leitner_box: 2,
     front_text: 'Article 2176, Civil Code of the Philippines\n(Quasi-Delict / Culpa Aquiliana)',
     back_text: 'Whoever by act or omission causes damage to another, there being fault or negligence, is obliged to pay for the damage done, provided there is no pre-existing contractual relation between the parties.\n\nRequisites:\n1. Act or omission.\n2. Fault or negligence.\n3. Damage or injury caused.\n4. Direct causal connection between negligence and damage.\n5. No pre-existing contractual relation.',
   },
   {
     deck_name: '1987 Philippine Constitution',
     category: 'Constitutional Law',
-    leitner_box: 3,
     front_text: 'Article III, Section 1, 1987 Constitution\n(Due Process & Equal Protection)',
     back_text: 'No person shall be deprived of life, liberty, or property without due process of law, nor shall any person be denied the equal protection of the laws.\n\nAspects:\n1. Substantive Due Process - Law itself must be fair, reasonable, and just.\n2. Procedural Due Process - Notice and opportunity to be heard before an impartial tribunal.',
   },
   {
     deck_name: 'Revised Penal Code',
     category: 'Criminal Law',
-    leitner_box: 1,
     front_text: 'Article 3, Revised Penal Code\n(Definition of Felonies: Dolo vs. Culpa)',
     back_text: 'Acts and omissions punishable by law are felonies (delitos).\n\nFelonies are committed not only by means of deceit (dolo) but also by means of fault (culpa).\n\n- Deceit (Dolo): With deliberate fraudulent intent.\n- Fault (Culpa): Resulting from imprudence, negligence, lack of foresight, or lack of skill.',
   },
@@ -100,7 +85,7 @@ export default function FlashcardsPage() {
   // Filters
   const [selectedSubject, setSelectedSubject] = useState('all');
   const [selectedCategory, setSelectedCategory] = useState('all');
-  const [selectedBox, setSelectedBox] = useState<string>('all'); // 'all', '1', '2', '3', '4', '5', 'due'
+  const [searchQuery, setSearchQuery] = useState('');
 
   // Study Practice Mode
   const [practiceMode, setPracticeMode] = useState(false);
@@ -135,7 +120,7 @@ export default function FlashcardsPage() {
         fetchSubjects(user.id),
         supabase
           .from('flashcards')
-          .select('id, subject_id, deck_name, category, front_text, back_text, confidence_level, leitner_box, review_count, last_reviewed_at, next_review_at, created_at, updated_at, subjects(subject_name, course_code, color_tag)')
+          .select('id, subject_id, deck_name, category, front_text, back_text, confidence_level, review_count, last_reviewed_at, next_review_at, created_at, updated_at, subjects(subject_name, course_code, color_tag)')
           .eq('user_id', user.id)
           .order('created_at', { ascending: false }),
       ]);
@@ -149,7 +134,6 @@ export default function FlashcardsPage() {
         const seedPayload = SEED_CODAL_CARDS.map((item) => ({
           ...item,
           user_id: user.id,
-          leitner_box: item.leitner_box || 1,
           confidence_level: 'new',
           review_count: 0,
           next_review_at: new Date().toISOString(),
@@ -189,11 +173,7 @@ export default function FlashcardsPage() {
     return () => window.removeEventListener('storage', onStorage);
   }, [user?.id]);
 
-  // Check if a card is due for review today
-  const isCardDue = (c: Flashcard) => {
-    if (!c.next_review_at) return true;
-    return new Date(c.next_review_at) <= new Date();
-  };
+
 
   // Open the structured custom codal provision card creator
   const handleOpenCreator = () => {
@@ -301,8 +281,7 @@ export default function FlashcardsPage() {
           front_text: assembledFrontText,
           back_text: assembledBackText,
           confidence_level: 'new',
-          leitner_box: 1,
-          review_count: 0,
+                review_count: 0,
           next_review_at: new Date().toISOString(),
         });
 
@@ -335,116 +314,55 @@ export default function FlashcardsPage() {
     }
   };
 
-  // Filter cards by Subject, Category, and Leitner Box
+  // Filter cards by Subject, Category, and Search
   const filteredCards = cards.filter((c) => {
     const matchesSubject = selectedSubject === 'all' || c.subject_id === selectedSubject;
     const matchesCategory = selectedCategory === 'all' || c.category === selectedCategory;
-
-    let matchesBox = true;
-    if (selectedBox === 'due') {
-      matchesBox = isCardDue(c);
-    } else if (selectedBox !== 'all') {
-      const targetBox = parseInt(selectedBox, 10);
-      matchesBox = (c.leitner_box || 1) === targetBox;
-    }
-
-    return matchesSubject && matchesCategory && matchesBox;
+    const q = searchQuery.trim().toLowerCase();
+    const matchesSearch = !q ||
+      c.front_text?.toLowerCase().includes(q) ||
+      c.back_text?.toLowerCase().includes(q) ||
+      c.deck_name?.toLowerCase().includes(q) ||
+      c.category?.toLowerCase().includes(q);
+    return matchesSubject && matchesCategory && matchesSearch;
   });
 
   const availableCategories = Array.from(
     new Set([...legalFields, ...cards.map((c) => c.category).filter(Boolean)])
   );
 
-  // Calculate box counts
-  const totalDueCount = cards.filter(isCardDue).length;
-  const getBoxCardCount = (boxLevel: number) =>
-    cards.filter((c) => (c.leitner_box || 1) === boxLevel).length;
-  const getBoxDueCount = (boxLevel: number) =>
-    cards.filter((c) => (c.leitner_box || 1) === boxLevel && isCardDue(c)).length;
-
-  // Leitner Spaced Repetition Rating Handler
   const handleRateCard = async (rating: FlashcardConfidence) => {
     const currentCard = filteredCards[currentCardIndex];
     if (!currentCard || !user) return;
-
-    const currentBox = currentCard.leitner_box || 1;
-    let nextBox = currentBox;
-    let intervalDays = 1;
-
-    // Leitner scheduling algorithm
-    if (rating === 'easy' || rating === 'good') {
-      // Advance to next box (capped at Box 5)
-      nextBox = Math.min(5, currentBox + 1);
-      const boxConfig = LEITNER_BOXES.find((b) => b.level === nextBox);
-      intervalDays = boxConfig ? boxConfig.intervalDays : 7;
-    } else if (rating === 'hard') {
-      // Demote by 1 box (or remain in Box 1)
-      nextBox = Math.max(1, currentBox - 1);
-      intervalDays = 1;
-    } else if (rating === 'again') {
-      // Fail/Stumbled: Demote straight back to Box 1 for daily review
-      nextBox = 1;
-      intervalDays = 1;
-    }
-
-    const nextReview = new Date(Date.now() + intervalDays * 24 * 60 * 60 * 1000).toISOString();
     const updatedReviewCount = (currentCard.review_count || 0) + 1;
-
     try {
       const { error } = await supabase
         .from('flashcards')
         .update({
-          leitner_box: nextBox,
           confidence_level: rating,
           review_count: updatedReviewCount,
           last_reviewed_at: new Date().toISOString(),
-          next_review_at: nextReview,
           updated_at: new Date().toISOString(),
         })
         .eq('id', currentCard.id);
-
       if (error) throw error;
-
       setCards((prev) =>
         prev.map((c) =>
           c.id === currentCard.id
-            ? {
-                ...c,
-                leitner_box: nextBox,
-                confidence_level: rating,
-                review_count: updatedReviewCount,
-                last_reviewed_at: new Date().toISOString(),
-                next_review_at: nextReview,
-              }
+            ? { ...c, confidence_level: rating, review_count: updatedReviewCount, last_reviewed_at: new Date().toISOString() }
             : c
         )
       );
-
-      toast.success(
-        nextBox > currentBox
-          ? `Promoted to Leitner Box ${nextBox} (Review in ${intervalDays}d)`
-          : nextBox < currentBox
-          ? `Demoted to Box ${nextBox} for daily review`
-          : `Kept in Box ${nextBox} (Review in ${intervalDays}d)`
-      );
-
       if (currentCardIndex < filteredCards.length - 1) {
         setCurrentCardIndex((prev) => prev + 1);
         setIsRevealed(false);
       } else {
-        toast.success('Completed all cards in this Leitner session!');
+        toast.success('Completed all provisions in this session.');
         setIsRevealed(false);
       }
     } catch (err: any) {
-      toast.error('Failed to save Leitner review status: ' + err.message);
+      toast.error('Failed to save review: ' + err.message);
     }
-  };
-
-  const startPracticeDue = () => {
-    setSelectedBox('due');
-    setPracticeMode(true);
-    setCurrentCardIndex(0);
-    setIsRevealed(false);
   };
 
   const currentCard = filteredCards[currentCardIndex];
@@ -458,27 +376,13 @@ export default function FlashcardsPage() {
             <h1 className="text-2xl sm:text-3xl font-serif font-bold tracking-tight text-foreground">
               Codal Provisions
             </h1>
-            <Badge variant="outline" className="text-xs font-mono text-accent border-accent/40">
-              Leitner Spaced Repetition
-            </Badge>
           </div>
           <p className="text-sm text-muted-foreground mt-1">
-            5-Stage Leitner Box memory scheduler for Philippine codal provisions, statutory elements, and bar recitations.
+            Browse and review Philippine codal provisions, statutory elements, and bar recitation pointers.
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          {totalDueCount > 0 && (
-            <Button
-              variant="default"
-              onClick={startPracticeDue}
-              className="bg-accent hover:bg-accent/90 text-accent-foreground"
-            >
-              <Flame className="h-4 w-4 mr-1.5" />
-              Practice Due Cards ({totalDueCount})
-            </Button>
-          )}
-
           {filteredCards.length > 0 && (
             <Button
               variant={practiceMode ? 'outline' : 'secondary'}
@@ -509,70 +413,15 @@ export default function FlashcardsPage() {
         </div>
       </div>
 
-      {/* 5-Stage Leitner Box Spaced Repetition Dashboard */}
-      <div className="space-y-2">
-        <div className="flex items-center justify-between text-xs font-mono text-muted-foreground px-1">
-          <span className="flex items-center gap-1.5">
-            <Box className="h-3.5 w-3.5 text-accent" />
-            LEITNER BOX REVIEW SCHEDULER:
-          </span>
-          <span>Click any box to filter and practice</span>
-        </div>
-
-        <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-6 gap-2.5">
-          {/* Box 'All' */}
-          <button
-            type="button"
-            onClick={() => setSelectedBox('all')}
-            className={`p-3 rounded-lg border text-left transition-all ${
-              selectedBox === 'all'
-                ? 'border-primary ring-1 ring-primary bg-primary/5 font-semibold'
-                : 'border-border bg-card hover:border-border/80'
-            }`}
-          >
-            <div className="text-[11px] font-mono text-muted-foreground uppercase">All Boxes</div>
-            <div className="text-xl font-bold font-serif text-foreground mt-0.5">{cards.length}</div>
-            <div className="text-[10px] text-muted-foreground">Total Deck Cards</div>
-          </button>
-
-          {/* Boxes 1 to 5 */}
-          {LEITNER_BOXES.map((box) => {
-            const count = getBoxCardCount(box.level);
-            const due = getBoxDueCount(box.level);
-            const isSelected = selectedBox === String(box.level);
-
-            return (
-              <button
-                key={box.level}
-                type="button"
-                onClick={() => setSelectedBox(String(box.level))}
-                className={`p-3 rounded-lg border text-left transition-all ${
-                  isSelected
-                    ? 'border-primary ring-1 ring-primary bg-primary/5 font-semibold'
-                    : 'border-border bg-card hover:border-border/80'
-                }`}
-              >
-                <div className="flex items-center justify-between">
-                  <span className="text-[11px] font-mono font-bold text-foreground">
-                    {box.name}
-                  </span>
-                  {due > 0 && (
-                    <span className="text-[10px] px-1.5 py-0.2 rounded bg-red-500/10 text-red-600 font-mono font-bold">
-                      {due} due
-                    </span>
-                  )}
-                </div>
-
-                <div className="text-xl font-bold font-serif text-foreground mt-0.5">
-                  {count}
-                </div>
-                <div className="text-[10px] text-muted-foreground truncate" title={box.label}>
-                  {box.label}
-                </div>
-              </button>
-            );
-          })}
-        </div>
+      {/* Search */}
+      <div className="relative">
+        <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
+        <Input
+          value={searchQuery}
+          onChange={(e) => setSearchQuery(e.target.value)}
+          placeholder="Search codal provisions, articles, keywords..."
+          className="pl-9"
+        />
       </div>
 
       {/* Filters */}
@@ -607,18 +456,16 @@ export default function FlashcardsPage() {
           </Select>
         </div>
 
-        {selectedBox !== 'all' && (
+        {(searchQuery || selectedCategory !== 'all' || selectedSubject !== 'all') && (
           <div className="flex items-center gap-2 self-start sm:self-auto">
-            <span className="text-xs text-muted-foreground font-mono">
-              Filtered: {selectedBox === 'due' ? 'Cards Due Today' : `Box ${selectedBox}`}
-            </span>
+            <span className="text-xs text-muted-foreground font-mono">{filteredCards.length} result(s)</span>
             <Button
               variant="ghost"
               size="sm"
-              onClick={() => setSelectedBox('all')}
+              onClick={() => { setSearchQuery(''); setSelectedCategory('all'); setSelectedSubject('all'); }}
               className="h-6 text-xs text-accent"
             >
-              Reset Filter
+              Clear
             </Button>
           </div>
         )}
@@ -633,11 +480,7 @@ export default function FlashcardsPage() {
               Card {currentCardIndex + 1} of {filteredCards.length}
             </span>
 
-            {/* Refined Citation Badges Spacing & Leitner Level */}
             <div className="flex items-center gap-2">
-              <Badge variant="outline" className="px-2.5 py-0.5 text-xs font-mono tracking-wide bg-accent/5 text-accent border-accent/30 font-semibold">
-                Box {currentCard.leitner_box || 1} &bull; {LEITNER_BOXES[(currentCard.leitner_box || 1) - 1]?.label}
-              </Badge>
               <Badge variant="outline" className="px-2.5 py-0.5 text-xs font-mono tracking-wide">
                 {currentCard.category}
               </Badge>
@@ -685,52 +528,18 @@ export default function FlashcardsPage() {
             </div>
 
             <div className="text-center pt-4 border-t border-border/60 text-xs text-muted-foreground font-mono">
-              {isRevealed ? 'Rate your memory to schedule next Leitner review' : 'Review the prompt, then reveal the codal provision'}
+              {isRevealed ? 'Rate your recall to track your review' : 'Review the prompt, then reveal the codal provision'}
             </div>
           </div>
 
           {isRevealed ? (
             <div className="space-y-3">
-              <div className="text-center text-xs font-mono text-muted-foreground">
-                Rate your recitation accuracy (updates card's Leitner Box):
-              </div>
+              <div className="text-center text-xs font-mono text-muted-foreground">Rate your recitation accuracy:</div>
               <div className="grid grid-cols-4 gap-2.5">
-                <Button
-                  variant="outline"
-                  onClick={() => handleRateCard('again')}
-                  className="flex flex-col h-16 border-red-300 dark:border-red-900 hover:bg-red-50 dark:hover:bg-red-950/40 text-red-600 dark:text-red-400"
-                >
-                  <span className="font-bold text-xs uppercase">Again</span>
-                  <span className="text-[10px] font-mono mt-0.5">Demote to Box 1</span>
-                  <span className="text-[9px] opacity-75">Review in 1d</span>
-                </Button>
-                <Button
-                  variant="outline"
-                  onClick={() => handleRateCard('hard')}
-                  className="flex flex-col h-16 border-amber-300 dark:border-amber-900 hover:bg-amber-50 dark:hover:bg-amber-950/40 text-amber-600 dark:text-amber-400"
-                >
-                  <span className="font-bold text-xs uppercase">Hard</span>
-                  <span className="text-[10px] font-mono mt-0.5">Step Down</span>
-                  <span className="text-[9px] opacity-75">Review in 1d</span>
-                </Button>
-                <Button
-                  variant="outline"
-                  onClick={() => handleRateCard('good')}
-                  className="flex flex-col h-16 border-blue-300 dark:border-blue-900 hover:bg-blue-50 dark:hover:bg-blue-950/40 text-blue-600 dark:text-blue-400"
-                >
-                  <span className="font-bold text-xs uppercase">Good</span>
-                  <span className="text-[10px] font-mono mt-0.5">Promote +1 Box</span>
-                  <span className="text-[9px] opacity-75">Scheduled interval</span>
-                </Button>
-                <Button
-                  variant="outline"
-                  onClick={() => handleRateCard('easy')}
-                  className="flex flex-col h-16 border-emerald-300 dark:border-emerald-900 hover:bg-emerald-50 dark:hover:bg-emerald-950/40 text-emerald-600 dark:text-emerald-400"
-                >
-                  <span className="font-bold text-xs uppercase">Easy</span>
-                  <span className="text-[10px] font-mono mt-0.5">Promote +1 Box</span>
-                  <span className="text-[9px] opacity-75">Scheduled interval</span>
-                </Button>
+                <Button variant="outline" onClick={() => handleRateCard('again')} className="h-12 border-red-300 dark:border-red-900 hover:bg-red-50 dark:hover:bg-red-950/40 text-red-600 dark:text-red-400 font-bold text-xs uppercase">Again</Button>
+                <Button variant="outline" onClick={() => handleRateCard('hard')} className="h-12 border-amber-300 dark:border-amber-900 hover:bg-amber-50 dark:hover:bg-amber-950/40 text-amber-600 dark:text-amber-400 font-bold text-xs uppercase">Hard</Button>
+                <Button variant="outline" onClick={() => handleRateCard('good')} className="h-12 border-blue-300 dark:border-blue-900 hover:bg-blue-50 dark:hover:bg-blue-950/40 text-blue-600 dark:text-blue-400 font-bold text-xs uppercase">Good</Button>
+                <Button variant="outline" onClick={() => handleRateCard('easy')} className="h-12 border-emerald-300 dark:border-emerald-900 hover:bg-emerald-50 dark:hover:bg-emerald-950/40 text-emerald-600 dark:text-emerald-400 font-bold text-xs uppercase">Easy</Button>
               </div>
             </div>
           ) : (
@@ -782,51 +591,33 @@ export default function FlashcardsPage() {
           ) : filteredCards.length === 0 ? (
             <EmptyState
               iconType="cards"
-              title="No codal flashcards found"
+              title="No codal provisions found"
               description={
-                selectedCategory !== 'all' || selectedSubject !== 'all' || selectedBox !== 'all'
-                  ? 'No cards matched your category, subject, or Leitner box filter.'
-                  : 'Build your active recall decks for codal provisions, statutory elements, and bar recitation pointers.'
+                searchQuery || selectedCategory !== 'all' || selectedSubject !== 'all'
+                  ? 'No provisions matched your search or filters.'
+                  : 'Build your library of codal provisions, statutory elements, and bar recitation pointers.'
               }
               actionLabel="Create Custom Codal Card"
               onAction={handleOpenCreator}
             />
           ) : (
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-              {filteredCards.map((card) => {
-                const boxLevel = card.leitner_box || 1;
-                const boxInfo = LEITNER_BOXES[boxLevel - 1];
-                const due = isCardDue(card);
-
-                return (
+              {filteredCards.map((card) => (
                   <Card
                     key={card.id}
                     onClick={() => setViewCard(card)}
-                    className={`h-full flex flex-col justify-between border-border hover:shadow-sm transition-shadow group cursor-pointer ${
-                      due ? 'ring-1 ring-red-500/20' : ''
-                    }`}
+                    className="h-full flex flex-col justify-between border-border hover:shadow-sm transition-shadow group cursor-pointer"
                   >
                     <CardHeader className="pb-2.5">
-                      {/* Refined Citation Badge Spacing & Leitner Box Badge */}
                       <div className="flex flex-wrap items-center gap-2 mb-2">
-                        <Badge
-                          variant="outline"
-                          className={`px-2 py-0.5 text-[10px] font-mono font-semibold ${boxInfo?.color || ''}`}
-                        >
-                          Box {boxLevel} ({boxInfo?.label})
-                        </Badge>
-                        {due ? (
-                          <Badge variant="destructive" className="px-1.5 py-0.5 text-[9px] uppercase font-mono">
-                            Due Today
-                          </Badge>
-                        ) : card.next_review_at ? (
-                          <span className="text-[10px] font-mono text-muted-foreground flex items-center gap-1">
-                            <Clock className="h-3 w-3" /> Due {new Date(card.next_review_at).toLocaleDateString()}
-                          </span>
-                        ) : null}
                         <Badge variant="outline" className="px-2 py-0.5 text-[10px] font-mono tracking-wide">
                           {card.category}
                         </Badge>
+                        {card.subjects && (
+                          <Badge variant="secondary" className="px-2 py-0.5 text-[10px] font-mono">
+                            {card.subjects.course_code || card.subjects.subject_name}
+                          </Badge>
+                        )}
                       </div>
 
                       <CardTitle className="font-serif text-base sm:text-lg font-bold leading-snug line-clamp-2">
@@ -844,7 +635,7 @@ export default function FlashcardsPage() {
 
                     <CardFooter className="border-t border-border/60 pt-2 pb-2 flex items-center justify-between text-xs bg-muted/15">
                       <span className="text-[11px] font-mono text-muted-foreground">
-                        Reviews: {card.review_count || 0}
+                        {card.review_count ? `Reviewed ${card.review_count}x` : 'Not reviewed'}
                       </span>
                       <div className="flex items-center gap-1">
                         <Button
@@ -868,8 +659,7 @@ export default function FlashcardsPage() {
                       </div>
                     </CardFooter>
                   </Card>
-                );
-              })}
+              ))}
             </div>
           )}
         </div>
@@ -1081,9 +871,6 @@ export default function FlashcardsPage() {
               <DialogHeader>
                 <div className="flex flex-wrap items-center gap-2 mb-1">
                   <Badge variant="outline" className="text-[10px] font-mono">
-                    Box {viewCard.leitner_box || 1}
-                  </Badge>
-                  <Badge variant="outline" className="text-[10px] font-mono">
                     {viewCard.category}
                   </Badge>
                 </div>
@@ -1100,6 +887,10 @@ export default function FlashcardsPage() {
                 </div>
                 <div className="whitespace-pre-line text-sm sm:text-base leading-relaxed text-foreground">
                   {viewCard.back_text}
+                </div>
+                <div className="text-[11px] font-mono text-muted-foreground pt-2 border-t border-border/40">
+                  {viewCard.review_count ? `Reviewed ${viewCard.review_count} time(s)` : 'Not reviewed yet'}
+                  {viewCard.last_reviewed_at ? ` • Last: ${new Date(viewCard.last_reviewed_at).toLocaleDateString()}` : ''}
                 </div>
               </div>
               <DialogFooter className="pt-4 border-t border-border">
