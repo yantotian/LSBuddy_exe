@@ -1,5 +1,6 @@
 import React from 'react';
 import type { CaseDigest, Profile, TemplateType } from '@/types/database';
+import { isRichTextEmpty, normalizeRichText } from '@/utils/richText';
 
 interface DigestDocumentViewProps {
   digest: Partial<CaseDigest>;
@@ -47,13 +48,27 @@ export const DigestDocumentView: React.FC<DigestDocumentViewProps> = ({
     lineHeight: profilePreferences?.preferred_line_spacing || '1.6',
   };
 
-  const hasContent = (val?: string | null) => !!val && val.trim().length > 0;
+  const hasContent = (val?: string | null) => !isRichTextEmpty(val);
+  const renderRichContent = (content?: string | null, extraClassName = '') => {
+    if (!hasContent(content)) {
+      return <p className="text-gray-400 italic text-xs">[Section unpopulated]</p>;
+    }
+
+    return (
+      <div className={`ql-snow ${extraClassName}`}>
+        <div
+          className="digest-rich-content ql-editor !p-0 text-black/90 text-justify leading-relaxed"
+          dangerouslySetInnerHTML={{ __html: normalizeRichText(content) }}
+        />
+      </div>
+    );
+  };
 
   // Render Section Helper
   const renderSection = (
     title: string,
     content?: string | null,
-    isSerif = false
+    extraClassName = ''
   ) => {
     if (hideEmpty && !hasContent(content)) return null;
 
@@ -62,17 +77,7 @@ export const DigestDocumentView: React.FC<DigestDocumentViewProps> = ({
         <h3 className="font-serif font-bold text-base uppercase tracking-wider text-black border-b border-black/40 pb-1 mb-2">
           {title}
         </h3>
-        {hasContent(content) ? (
-          <div
-            className={`text-black/90 whitespace-pre-line text-justify leading-relaxed ${
-              isSerif ? 'italic' : ''
-            }`}
-          >
-            {content}
-          </div>
-        ) : (
-          <p className="text-gray-400 italic text-xs">[Section unpopulated]</p>
-        )}
+        {renderRichContent(content, extraClassName)}
       </div>
     );
   };
@@ -134,12 +139,19 @@ export const DigestDocumentView: React.FC<DigestDocumentViewProps> = ({
 
       {templateType === 'law_student' ? (
         <>
-          {renderSection('I. Title and Citation', [
-            digest.case_title ? `Complete Case Title: ${digest.case_title}` : '',
-            digest.gr_number ? `G.R. Number: ${digest.gr_number}` : '',
-            digest.decision_date ? `Date of Promulgation: ${new Date(digest.decision_date).toLocaleDateString(undefined, { month: 'long', day: 'numeric', year: 'numeric' })}` : '',
-            digest.ponente ? `Ponente: ${digest.ponente}` : '',
-          ].filter(Boolean).join('\n'))}
+          {renderSection(
+            'I. Title and Citation',
+            `<p>${[
+              digest.case_title ? `<strong>Complete Case Title:</strong> ${digest.case_title}` : '',
+              digest.gr_number ? `<strong>G.R. Number:</strong> ${digest.gr_number}` : '',
+              digest.decision_date
+                ? `<strong>Date of Promulgation:</strong> ${new Date(digest.decision_date).toLocaleDateString(undefined, { month: 'long', day: 'numeric', year: 'numeric' })}`
+                : '',
+              digest.ponente ? `<strong>Ponente:</strong> ${digest.ponente}` : '',
+            ]
+              .filter(Boolean)
+              .join('<br />')}</p>`
+          )}
           {renderSection('II. Facts of the Case', digest.facts)}
           {renderSection('III. Arguments / Contentions of the Parties', argumentsContentions)}
           {(!hideEmpty || resolvedIssues.length > 0) && (
@@ -148,8 +160,9 @@ export const DigestDocumentView: React.FC<DigestDocumentViewProps> = ({
               {resolvedIssues.length > 0 ? (
                 <div className="space-y-2">
                   {resolvedIssues.map((issue: any, index: number) => (
-                    <div key={issue.id || index} className="text-black/90 leading-relaxed text-justify" data-pdf-avoid-break>
-                      <span className="font-semibold">{index + 1}. </span>{issue.issue_text}
+                    <div key={issue.id || index} className="text-black/90 leading-relaxed text-justify flex gap-2" data-pdf-avoid-break>
+                      <span className="font-semibold shrink-0">{index + 1}.</span>
+                      <div className="flex-1">{renderRichContent(issue.issue_text)}</div>
                     </div>
                   ))}
                 </div>
@@ -162,8 +175,9 @@ export const DigestDocumentView: React.FC<DigestDocumentViewProps> = ({
               {resolvedIssues.length > 0 ? (
                 <div className="space-y-3">
                   {resolvedIssues.map((issue: any, index: number) => (
-                    <div key={issue.id || index} className="text-black/90 leading-relaxed whitespace-pre-line text-justify" data-pdf-avoid-break>
-                      <span className="font-semibold">{index + 1}. </span>{issue.ruling_text || '[Ruling not specified]'}
+                    <div key={issue.id || index} className="text-black/90 leading-relaxed text-justify flex gap-2" data-pdf-avoid-break>
+                      <span className="font-semibold shrink-0">{index + 1}.</span>
+                      <div className="flex-1">{renderRichContent(issue.ruling_text)}</div>
                     </div>
                   ))}
                 </div>
@@ -188,11 +202,11 @@ export const DigestDocumentView: React.FC<DigestDocumentViewProps> = ({
                     <div key={issue.id || index} className="space-y-2">
                       <div className="flex items-start gap-2 font-semibold text-black leading-relaxed" data-pdf-keep-with-next>
                         <span className="shrink-0 border-l-2 border-black pl-2 font-mono text-xs font-bold uppercase leading-relaxed text-black">Issue {index + 1}:</span>
-                        <span className="flex-1 text-justify">{issue.issue_text}</span>
+                        <div className="flex-1 text-justify">{renderRichContent(issue.issue_text, '[&_.ql-editor]:font-semibold')}</div>
                       </div>
                       <div className="pl-4 border-l-2 border-black/40 py-1 ml-1">
                         <div className="text-xs uppercase font-mono font-bold text-black/80 mb-1">Ruling:</div>
-                        <div className="text-black/90 whitespace-pre-line text-justify leading-relaxed">{issue.ruling_text}</div>
+                        {renderRichContent(issue.ruling_text)}
                       </div>
                     </div>
                   ))}
@@ -201,7 +215,7 @@ export const DigestDocumentView: React.FC<DigestDocumentViewProps> = ({
             </div>
           )}
           {hasContent(digest.ratio_decidendi) && renderSection('Ratio Decidendi (Legal Reasoning)', digest.ratio_decidendi)}
-          {hasContent(digest.doctrine) && renderSection('Legal Doctrine / Syllabi', digest.doctrine, true)}
+          {hasContent(digest.doctrine) && renderSection('Legal Doctrine / Syllabi', digest.doctrine, '[&_.ql-editor]:italic')}
           {hasContent(digest.application_analysis) && renderSection('Application & Legal Analysis', digest.application_analysis)}
           {hasContent(digest.disposition) && renderSection('Final Court Disposition', digest.disposition)}
         </>
@@ -220,9 +234,9 @@ export const DigestDocumentView: React.FC<DigestDocumentViewProps> = ({
                   <strong className="text-black">{auth.authority_title}</strong>
                   {auth.citation && <span className="font-mono"> &mdash; {auth.citation}</span>}
                   <span className="capitalize text-black/70"> ({auth.authority_type})</span>
-                  {auth.relevant_provision && (
+                  {hasContent(auth.relevant_provision) && (
                     <div className="italic text-black/80 mt-1 pl-2 border-l border-gray-300">
-                      &ldquo;{auth.relevant_provision}&rdquo;
+                      {renderRichContent(auth.relevant_provision, '[&_.ql-editor]:italic')}
                     </div>
                   )}
                   {auth.notes && <div className="text-black/70 text-[11px] mt-0.5">Note: {auth.notes}</div>}
@@ -244,9 +258,7 @@ export const DigestDocumentView: React.FC<DigestDocumentViewProps> = ({
           <h4 className="font-serif font-bold uppercase tracking-wider text-amber-900 print:text-black mb-1">
             Personal Recitation & Bar Exam Reminders
           </h4>
-          <div className="whitespace-pre-line leading-relaxed text-black/90 text-justify">
-            {digest.personal_notes}
-          </div>
+          {renderRichContent(digest.personal_notes)}
         </div>
       )}
 

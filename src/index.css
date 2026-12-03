@@ -233,35 +233,43 @@
   }
 }
 
-.study-note-content.ql-editor {
+.study-note-content.ql-editor,
+.digest-rich-content.ql-editor {
   height: auto;
   overflow: visible;
   padding: 0;
 }
 
-.study-note-content.ql-editor > * {
+.study-note-content.ql-editor > *,
+.digest-rich-content.ql-editor > * {
   cursor: auto;
 }
 
 .study-note-content.ql-editor ul,
-.study-note-content.ql-editor ol {
+.study-note-content.ql-editor ol,
+.digest-rich-content.ql-editor ul,
+.digest-rich-content.ql-editor ol {
   padding-left: 1.5em;
 }
 
-.study-note-content.ql-editor ul {
+.study-note-content.ql-editor ul,
+.digest-rich-content.ql-editor ul {
   list-style-type: disc;
 }
 
-.study-note-content.ql-editor ol {
+.study-note-content.ql-editor ol,
+.digest-rich-content.ql-editor ol {
   list-style-type: decimal;
 }
 
-.study-note-content.ql-editor li:not([data-list]) {
+.study-note-content.ql-editor li:not([data-list]),
+.digest-rich-content.ql-editor li:not([data-list]) {
   list-style-type: inherit;
   padding-left: 0;
 }
 
-.study-note-content.ql-editor p:empty::before {
+.study-note-content.ql-editor p:empty::before,
+.digest-rich-content.ql-editor p:empty::before {
   content: '\00a0';
 }
 
@@ -269,6 +277,40 @@
   max-height: 3.25rem;
   overflow: hidden;
   white-space: normal;
+}
+
+.digest-rich-content.ql-editor {
+  white-space: normal;
+  font-size: inherit;
+  line-height: inherit;
+}
+
+.digest-rich-content.ql-editor p,
+.digest-rich-content.ql-editor ul,
+.digest-rich-content.ql-editor ol,
+.digest-rich-content.ql-editor blockquote,
+.digest-rich-content.ql-editor pre {
+  margin-bottom: 0.5rem;
+}
+
+.digest-rich-content.ql-editor p:last-child,
+.digest-rich-content.ql-editor ul:last-child,
+.digest-rich-content.ql-editor ol:last-child,
+.digest-rich-content.ql-editor blockquote:last-child,
+.digest-rich-content.ql-editor pre:last-child {
+  margin-bottom: 0;
+}
+
+.rich-text-editor .ql-toolbar.ql-snow {
+  border-top-left-radius: 0.375rem;
+  border-top-right-radius: 0.375rem;
+  background: hsl(var(--muted) / 0.25);
+}
+
+.rich-text-editor .ql-container.ql-snow {
+  border-bottom-left-radius: 0.375rem;
+  border-bottom-right-radius: 0.375rem;
+  font-family: inherit;
 }
 
 /* Dedicated Philippine Academic Case Digest Print Rules */
@@ -309,7 +351,9 @@
   }
 
   .study-note-content.ql-editor,
-  .study-note-content.ql-editor * {
+  .study-note-content.ql-editor *,
+  .digest-rich-content.ql-editor,
+  .digest-rich-content.ql-editor * {
     color: #111111 !important;
   }
 

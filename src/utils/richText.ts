@@ -1,0 +1,41 @@
+﻿export function isRichTextEmpty(html: string | null | undefined): boolean {
+  if (!html) return true;
+  const normalized = String(html)
+    .replace(/<br\s*\/?>/gi, '')
+    .replace(/&nbsp;/gi, ' ')
+    .replace(/<p>\s*<\/p>/gi, '')
+    .replace(/<[^>]*>/g, '')
+    .trim();
+  return normalized.length === 0;
+}
+
+export function richTextToPlainText(html: string | null | undefined): string {
+  if (!html) return '';
+  const raw = String(html);
+  if (!/<[a-z][\s\S]*>/i.test(raw)) return raw;
+  const withBreaks = raw
+    .replace(/<br\s*\/?>/gi, '\n')
+    .replace(/<\/(p|div|li|h[1-6]|blockquote|pre)>/gi, '\n')
+    .replace(/<li[^>]*>/gi, '- ');
+  const text = withBreaks.replace(/<[^>]*>/g, '');
+  const doc = typeof document !== 'undefined' ? document.createElement('textarea') : null;
+  if (doc) {
+    doc.innerHTML = text;
+    return doc.value.replace(/\u00a0/g, ' ').replace(/\n{3,}/g, '\n\n').trim();
+  }
+  return text.replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').trim();
+}
+
+export function normalizeRichText(html: string | null | undefined): string {
+  const raw = (html ?? '').trim();
+  if (!raw) return '';
+  if (!/<[a-z][\s\S]*>/i.test(raw)) {
+    const escaped = raw
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/\n/g, '<br />');
+    return `<p>${escaped}</p>`;
+  }
+  return raw;
+}

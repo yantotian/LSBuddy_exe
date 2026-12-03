@@ -25,6 +25,7 @@ import {
   Loader2,
 } from 'lucide-react';
 import { BarReviewDeckModal } from '@/components/digest/BarReviewDeckModal';
+import { richTextToPlainText } from '@/utils/richText';
 
 export default function CaseDigestsListPage() {
   const { user } = useAuth();
@@ -286,10 +287,11 @@ export default function CaseDigestsListPage() {
       (d.gr_number && d.gr_number.toLowerCase().includes(searchQuery.toLowerCase())) ||
       (d.tags && d.tags.some((t) => t.toLowerCase().includes(searchQuery.toLowerCase())));
 
+    const doctrineText = richTextToPlainText(d.doctrine).toLowerCase();
+    const ratioText = richTextToPlainText(d.ratio_decidendi).toLowerCase();
+    const doctrineNeedle = doctrineQuery.toLowerCase().trim();
     const matchesDoctrine =
-      !doctrineQuery.trim() ||
-      (d.doctrine && d.doctrine.toLowerCase().includes(doctrineQuery.toLowerCase())) ||
-      (d.ratio_decidendi && d.ratio_decidendi.toLowerCase().includes(doctrineQuery.toLowerCase()));
+      !doctrineNeedle || doctrineText.includes(doctrineNeedle) || ratioText.includes(doctrineNeedle);
 
     const matchesTag =
       selectedTag === 'all' || (d.tags && d.tags.includes(selectedTag));
@@ -549,13 +551,13 @@ export default function CaseDigestsListPage() {
                   </CardHeader>
 
                   <CardContent className="space-y-3 text-xs text-muted-foreground pb-3">
-                    {digest.doctrine ? (
+                    {richTextToPlainText(digest.doctrine) ? (
                       <div className="p-2.5 rounded bg-muted/40 border border-border/50 text-[11px] leading-relaxed line-clamp-3 italic text-foreground/90">
-                        &ldquo;{digest.doctrine}&rdquo;
+                        &ldquo;{richTextToPlainText(digest.doctrine)}&rdquo;
                       </div>
                     ) : (
                       <p className="line-clamp-3 leading-relaxed text-foreground/75">
-                        {digest.facts || 'No facts recorded.'}
+                        {richTextToPlainText(digest.facts) || 'No facts recorded.'}
                       </p>
                     )}
 

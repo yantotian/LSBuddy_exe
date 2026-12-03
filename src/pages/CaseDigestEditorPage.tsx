@@ -17,13 +17,13 @@ import { useEffect, useRef, useState } from 'react';
 import { useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { toast } from 'sonner';
 import { DigestDocumentView } from '@/components/digest/DigestDocumentView';
+import { RichTextEditor } from '@/components/common/RichTextEditor';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { Textarea } from '@/components/ui/textarea';
 import { useAuth } from '@/contexts/AuthContext';
 import { supabase } from '@/db/client';
 import type {
@@ -32,6 +32,7 @@ import type {
   TemplateType,
 } from '@/types/database';
 import { exportDigestToPDF, sanitizeFileName, triggerBrowserPrint } from '@/utils/pdfExport';
+import { isRichTextEmpty, normalizeRichText } from '@/utils/richText';
 import { isSafeUrl } from '@/utils/safeUrl';
 
 export default function CaseDigestEditorPage() {
@@ -127,19 +128,25 @@ export default function CaseDigestEditorPage() {
     if (state.ponente) setPonente(String(state.ponente));
     if (state.areaOfLaw) setAreaOfLaw(String(state.areaOfLaw));
     if (state.sourceUrl) setSourceUrl(String(state.sourceUrl));
-    if (state.facts) setFacts(String(state.facts));
-    if (state.disposition) setDisposition(String(state.disposition));
+    if (state.facts) setFacts(normalizeRichText(String(state.facts)));
+    if (state.disposition) setDisposition(normalizeRichText(String(state.disposition)));
     if (Array.isArray(state.legalIssues) && state.legalIssues.length > 0) {
       setIssues(
         state.legalIssues.map((issue: unknown, idx: number) => ({
-          issue_text: String(issue),
+          issue_text: normalizeRichText(String(issue)),
           ruling_text: '',
           sort_order: idx + 1,
         }))
       );
     }
     if (Array.isArray(state.authorities) && state.authorities.length > 0) {
-      setAuthorities(state.authorities);
+      setAuthorities(
+        state.authorities.map((a: any, idx: number) => ({
+          ...a,
+          relevant_provision: normalizeRichText(a?.relevant_provision || ''),
+          sort_order: a?.sort_order ?? idx + 1,
+        }))
+      );
     }
     if (Array.isArray(state.tags) && state.tags.length > 0) {
       setTags(state.tags.map((t: unknown) => String(t)));
@@ -174,29 +181,36 @@ export default function CaseDigestEditorPage() {
           setRelatedSubject(data.related_subject || '');
           setSourceUrl(data.source_url || '');
           setTags(data.tags || []);
-          setFacts(data.facts || '');
-          setProceduralHistory(data.procedural_history || '');
-          setArgumentsContentions((data as any).arguments_contentions || '');
-          setRatioDecidendi(data.ratio_decidendi || '');
-          setDoctrine(data.doctrine || '');
-          setApplicationAnalysis(data.application_analysis || '');
-          setDisposition(data.disposition || '');
-          setPersonalNotes(data.personal_notes || '');
+          setFacts(normalizeRichText(data.facts || ''));
+          setProceduralHistory(normalizeRichText(data.procedural_history || ''));
+          setArgumentsContentions(normalizeRichText((data as any).arguments_contentions || ''));
+          setRatioDecidendi(normalizeRichText(data.ratio_decidendi || ''));
+          setDoctrine(normalizeRichText(data.doctrine || ''));
+          setApplicationAnalysis(normalizeRichText(data.application_analysis || ''));
+          setDisposition(normalizeRichText(data.disposition || ''));
+          setPersonalNotes(normalizeRichText(data.personal_notes || ''));
           setTemplateType(data.template_type || 'standard');
           setStatus(data.status || 'draft');
           setIsFavorite(data.is_favorite || false);
 
           if (data.case_digest_issues && data.case_digest_issues.length > 0) {
-            const sortedIssues = [...data.case_digest_issues].sort(
-              (a, b) => a.sort_order - b.sort_order
-            );
+            const sortedIssues = [...data.case_digest_issues]
+              .sort((a, b) => a.sort_order - b.sort_order)
+              .map((issue: any) => ({
+                ...issue,
+                issue_text: normalizeRichText(issue.issue_text || ''),
+                ruling_text: normalizeRichText(issue.ruling_text || ''),
+              }));
             setIssues(sortedIssues);
           }
 
           if (data.case_digest_authorities && data.case_digest_authorities.length > 0) {
-            const sortedAuth = [...data.case_digest_authorities].sort(
-              (a, b) => a.sort_order - b.sort_order
-            );
+            const sortedAuth = [...data.case_digest_authorities]
+              .sort((a, b) => a.sort_order - b.sort_order)
+              .map((auth: any) => ({
+                ...auth,
+                relevant_provision: normalizeRichText(auth.relevant_provision || ''),
+              }));
             setAuthorities(sortedAuth);
           }
         }
@@ -327,6 +341,11 @@ export default function CaseDigestEditorPage() {
     setSaving(true);
 
     try {
+      const normalizeOptionalRichText = (value: string) => {
+        const normalized = normalizeRichText(value);
+        return isRichTextEmpty(normalized) ? null : normalized;
+      };
+
       const digestPayload = {
         user_id: user.id,
         subject_id: subjectId === 'none' ? null : (subjectId || null),
@@ -340,14 +359,14 @@ export default function CaseDigestEditorPage() {
         related_subject: (relatedSubject ?? '').trim() || null,
         source_url: (sourceUrl ?? '').trim() || null,
         tags: tags,
-        facts: (facts ?? '').trim() || null,
-        procedural_history: (proceduralHistory ?? '').trim() || null,
-        arguments_contentions: (argumentsContentions ?? '').trim() || null,
-        ratio_decidendi: (ratioDecidendi ?? '').trim() || null,
-        doctrine: (doctrine ?? '').trim() || null,
-        application_analysis: (applicationAnalysis ?? '').trim() || null,
-        disposition: (disposition ?? '').trim() || null,
-        personal_notes: (personalNotes ?? '').trim() || null,
+        facts: normalizeOptionalRichText(facts),
+        procedural_history: normalizeOptionalRichText(proceduralHistory),
+        arguments_contentions: normalizeOptionalRichText(argumentsContentions),
+        ratio_decidendi: normalizeOptionalRichText(ratioDecidendi),
+        doctrine: normalizeOptionalRichText(doctrine),
+        application_analysis: normalizeOptionalRichText(applicationAnalysis),
+        disposition: normalizeOptionalRichText(disposition),
+        personal_notes: normalizeOptionalRichText(personalNotes),
         template_type: templateType,
         status: currentStatus,
         is_favorite: isFavorite,
@@ -380,13 +399,17 @@ export default function CaseDigestEditorPage() {
         if (delIssuesErr) throw delIssuesErr;
 
         const validIssues = issues
-          .filter((it) => (it.issue_text ?? '').trim() || (it.ruling_text ?? '').trim())
-          .map((it, idx) => ({
-            case_digest_id: savedDigestId,
-            issue_text: (it.issue_text ?? '').trim() || 'Issue not specified',
-            ruling_text: (it.ruling_text ?? '').trim() || 'Ruling not specified',
-            sort_order: idx + 1,
-          }));
+          .filter((it) => !isRichTextEmpty(it.issue_text) || !isRichTextEmpty(it.ruling_text))
+          .map((it, idx) => {
+            const issueText = normalizeRichText(it.issue_text);
+            const rulingText = normalizeRichText(it.ruling_text);
+            return {
+              case_digest_id: savedDigestId,
+              issue_text: isRichTextEmpty(issueText) ? '<p>Issue not specified</p>' : issueText,
+              ruling_text: isRichTextEmpty(rulingText) ? '<p>Ruling not specified</p>' : rulingText,
+              sort_order: idx + 1,
+            };
+          });
 
         if (validIssues.length > 0) {
           const { error: insIssuesErr } = await supabase.from('case_digest_issues').insert(validIssues);
@@ -399,15 +422,18 @@ export default function CaseDigestEditorPage() {
 
         const validAuth = authorities
           .filter((a) => (a.authority_title ?? '').trim())
-          .map((a, idx) => ({
-            case_digest_id: savedDigestId,
-            authority_title: (a.authority_title ?? '').trim(),
-            authority_type: a.authority_type,
-            citation: (a.citation ?? '').trim() || null,
-            relevant_provision: (a.relevant_provision ?? '').trim() || null,
-            notes: (a.notes ?? '').trim() || null,
-            sort_order: idx + 1,
-          }));
+          .map((a, idx) => {
+            const relevantProvision = normalizeRichText(a.relevant_provision);
+            return {
+              case_digest_id: savedDigestId,
+              authority_title: (a.authority_title ?? '').trim(),
+              authority_type: a.authority_type,
+              citation: (a.citation ?? '').trim() || null,
+              relevant_provision: isRichTextEmpty(relevantProvision) ? null : relevantProvision,
+              notes: (a.notes ?? '').trim() || null,
+              sort_order: idx + 1,
+            };
+          });
 
         if (validAuth.length > 0) {
           const { error: insAuthErr } = await supabase.from('case_digest_authorities').insert(validAuth);
@@ -456,6 +482,10 @@ export default function CaseDigestEditorPage() {
     const setIfEmpty = (current: string, setter: (v: string) => void, value: any) => {
       if (!current.trim() && value && String(value).trim()) setter(String(value).trim());
     };
+    const setRichIfEmpty = (current: string, setter: (v: string) => void, value: any) => {
+      if (!isRichTextEmpty(current) || !value || !String(value).trim()) return;
+      setter(normalizeRichText(String(value).trim()));
+    };
     setIfEmpty(caseTitle, setCaseTitle, fields.case_title);
     setIfEmpty(petitioner, setPetitioner, fields.petitioner);
     setIfEmpty(respondent, setRespondent, fields.respondent);
@@ -463,23 +493,24 @@ export default function CaseDigestEditorPage() {
     setIfEmpty(decisionDate, setDecisionDate, fields.decision_date);
     setIfEmpty(ponente, setPonente, fields.ponente);
     setIfEmpty(areaOfLaw, setAreaOfLaw, fields.area_of_law);
-    setIfEmpty(facts, setFacts, fields.facts);
-    setIfEmpty(proceduralHistory, setProceduralHistory, fields.procedural_history);
-    setIfEmpty(argumentsContentions, setArgumentsContentions, fields.arguments_contentions || fields.arguments);
-    setIfEmpty(ratioDecidendi, setRatioDecidendi, fields.ratio_decidendi);
-    setIfEmpty(doctrine, setDoctrine, fields.doctrine);
-    setIfEmpty(applicationAnalysis, setApplicationAnalysis, fields.application_analysis);
-    setIfEmpty(disposition, setDisposition, fields.disposition);
+    setRichIfEmpty(facts, setFacts, fields.facts);
+    setRichIfEmpty(proceduralHistory, setProceduralHistory, fields.procedural_history);
+    setRichIfEmpty(argumentsContentions, setArgumentsContentions, fields.arguments_contentions || fields.arguments);
+    setRichIfEmpty(ratioDecidendi, setRatioDecidendi, fields.ratio_decidendi);
+    setRichIfEmpty(doctrine, setDoctrine, fields.doctrine);
+    setRichIfEmpty(applicationAnalysis, setApplicationAnalysis, fields.application_analysis);
+    setRichIfEmpty(disposition, setDisposition, fields.disposition);
 
-    const currentIssuesEmpty = issues.length === 1 && !issues[0].issue_text.trim() && !issues[0].ruling_text.trim();
+    const currentIssuesEmpty =
+      issues.length === 1 && isRichTextEmpty(issues[0].issue_text) && isRichTextEmpty(issues[0].ruling_text);
     if (currentIssuesEmpty && Array.isArray(fields.issues) && fields.issues.length > 0) {
       setIssues(
         fields.issues
           .filter((i: any) => i && String(i.issue_text || '').trim())
           .slice(0, 12)
           .map((i: any, idx: number) => ({
-            issue_text: String(i.issue_text).trim(),
-            ruling_text: String(i.ruling_text || '').trim(),
+            issue_text: normalizeRichText(String(i.issue_text).trim()),
+            ruling_text: normalizeRichText(String(i.ruling_text || '').trim()),
             sort_order: idx + 1,
           }))
       );
@@ -981,15 +1012,14 @@ export default function CaseDigestEditorPage() {
               <CardTitle className="text-base font-serif">B. Material Facts</CardTitle>
             </CardHeader>
             <CardContent className="space-y-2">
-              <Textarea
+              <RichTextEditor
                 value={facts}
-                onChange={(e) => {
-                  setFacts(e.target.value);
+                onChange={(value) => {
+                  setFacts(value);
                   setIsDirty(true);
                 }}
-                placeholder="State the material and operative facts in your own words. Support paragraphs, bullet lists, and chronological sequence..."
-                rows={6}
-                className="leading-relaxed"
+                placeholder="State the material and operative facts in your own words. Use paragraphs, bullet lists, and chronological sequence..."
+                editorClassName="[&_.ql-editor]:min-h-[180px]"
               />
               <p className="text-[11px] text-muted-foreground">
                 Tip: Focus on the operative facts that triggered the legal controversy.
@@ -1004,15 +1034,14 @@ export default function CaseDigestEditorPage() {
                 <CardTitle className="text-base font-serif">C. Procedural History</CardTitle>
               </CardHeader>
               <CardContent className="space-y-2">
-                <Textarea
+                <RichTextEditor
                   value={proceduralHistory}
-                  onChange={(e) => {
-                    setProceduralHistory(e.target.value);
+                  onChange={(value) => {
+                    setProceduralHistory(value);
                     setIsDirty(true);
                   }}
                   placeholder="Proceedings in the Trial Court (MTC/RTC), quasi-judicial agencies, Court of Appeals, and how the dispute reached the Supreme Court (e.g. Rule 45 / Rule 65)..."
-                  rows={4}
-                  className="leading-relaxed"
+                  editorClassName="[&_.ql-editor]:min-h-[140px]"
                 />
               </CardContent>
             </Card>
@@ -1025,15 +1054,14 @@ export default function CaseDigestEditorPage() {
                 <CardTitle className="text-base font-serif">III. Arguments / Contentions of the Parties</CardTitle>
               </CardHeader>
               <CardContent className="space-y-2">
-                <Textarea
+                <RichTextEditor
                   value={argumentsContentions}
-                  onChange={(e) => {
-                    setArgumentsContentions(e.target.value);
+                  onChange={(value) => {
+                    setArgumentsContentions(value);
                     setIsDirty(true);
                   }}
                   placeholder="Summarize principal arguments/contentions of petitioners/appellants and respondents/appellees..."
-                  rows={5}
-                  className="leading-relaxed"
+                  editorClassName="[&_.ql-editor]:min-h-[160px]"
                 />
               </CardContent>
             </Card>
@@ -1101,21 +1129,21 @@ export default function CaseDigestEditorPage() {
 
                   <div className="space-y-1.5">
                     <Label className="text-xs">Issue Statement</Label>
-                    <Textarea
+                    <RichTextEditor
                       value={issue.issue_text}
-                      onChange={(e) => handleIssueChange(index, 'issue_text', e.target.value)}
+                      onChange={(value) => handleIssueChange(index, 'issue_text', value)}
                       placeholder="e.g. Whether or not petitioners have legal standing under the doctrine of intergenerational responsibility..."
-                      rows={2}
+                      editorClassName="[&_.ql-editor]:min-h-[96px]"
                     />
                   </div>
 
                   <div className="space-y-1.5">
                     <Label className="text-xs">Court's Ruling on this Issue</Label>
-                    <Textarea
+                    <RichTextEditor
                       value={issue.ruling_text}
-                      onChange={(e) => handleIssueChange(index, 'ruling_text', e.target.value)}
+                      onChange={(value) => handleIssueChange(index, 'ruling_text', value)}
                       placeholder="e.g. YES. The Court held that petitioners have legal standing as a class suit representing generations yet unborn..."
-                      rows={3}
+                      editorClassName="[&_.ql-editor]:min-h-[120px]"
                     />
                   </div>
                 </div>
@@ -1130,15 +1158,14 @@ export default function CaseDigestEditorPage() {
                 <CardTitle className="text-base font-serif">{templateType === 'law_student' ? 'VI. Ratio Decidendi / Legal Doctrines' : 'E. Ratio Decidendi (Legal Reasoning)'}</CardTitle>
               </CardHeader>
               <CardContent className="space-y-2">
-                <Textarea
+                <RichTextEditor
                   value={ratioDecidendi}
-                  onChange={(e) => {
-                    setRatioDecidendi(e.target.value);
+                  onChange={(value) => {
+                    setRatioDecidendi(value);
                     setIsDirty(true);
                   }}
                   placeholder="Explain the indispensable legal justification behind the Court's ruling and applicable doctrines..."
-                  rows={5}
-                  className="leading-relaxed"
+                  editorClassName="[&_.ql-editor]:min-h-[160px]"
                 />
               </CardContent>
             </Card>
@@ -1151,15 +1178,14 @@ export default function CaseDigestEditorPage() {
                 <CardTitle className="text-base font-serif">F. Established Legal Doctrine</CardTitle>
               </CardHeader>
               <CardContent className="space-y-2">
-                <Textarea
+                <RichTextEditor
                   value={doctrine}
-                  onChange={(e) => {
-                    setDoctrine(e.target.value);
+                  onChange={(value) => {
+                    setDoctrine(value);
                     setIsDirty(true);
                   }}
                   placeholder="The concise principle or rule established, clarified, or reaffirmed by the Court..."
-                  rows={3}
-                  className="leading-relaxed font-serif"
+                  editorClassName="[&_.ql-editor]:min-h-[120px] [&_.ql-editor]:font-serif"
                 />
               </CardContent>
             </Card>
@@ -1172,15 +1198,14 @@ export default function CaseDigestEditorPage() {
                 <CardTitle className="text-base font-serif">G. Application & Legal Analysis</CardTitle>
               </CardHeader>
               <CardContent className="space-y-2">
-                <Textarea
+                <RichTextEditor
                   value={applicationAnalysis}
-                  onChange={(e) => {
-                    setApplicationAnalysis(e.target.value);
+                  onChange={(value) => {
+                    setApplicationAnalysis(value);
                     setIsDirty(true);
                   }}
                   placeholder="How the Supreme Court applied the statutory or constitutional rule to the specific factual matrix..."
-                  rows={3}
-                  className="leading-relaxed"
+                  editorClassName="[&_.ql-editor]:min-h-[120px]"
                 />
               </CardContent>
             </Card>
@@ -1193,15 +1218,14 @@ export default function CaseDigestEditorPage() {
                 <CardTitle className="text-base font-serif">{templateType === 'law_student' ? 'V. Ruling / Dispositive Portion' : 'H. Final Disposition / Fallo'}</CardTitle>
               </CardHeader>
               <CardContent className="space-y-2">
-                <Textarea
+                <RichTextEditor
                   value={disposition}
-                  onChange={(e) => {
-                    setDisposition(e.target.value);
+                  onChange={(value) => {
+                    setDisposition(value);
                     setIsDirty(true);
                   }}
                   placeholder="e.g. WHEREFORE, the petition is GRANTED. The order of the RTC is REVERSED and SET ASIDE..."
-                  rows={3}
-                  className="leading-relaxed font-mono text-xs"
+                  editorClassName="[&_.ql-editor]:min-h-[120px] [&_.ql-editor]:font-mono [&_.ql-editor]:text-xs"
                 />
               </CardContent>
             </Card>
@@ -1307,13 +1331,13 @@ export default function CaseDigestEditorPage() {
 
                     <div className="space-y-1">
                       <Label className="text-xs">Relevant Provision Text</Label>
-                      <Textarea
+                      <RichTextEditor
                         value={auth.relevant_provision}
-                        onChange={(e) =>
-                          handleAuthorityChange(index, 'relevant_provision', e.target.value)
+                        onChange={(value) =>
+                          handleAuthorityChange(index, 'relevant_provision', value)
                         }
                         placeholder="Quoted text or summary of provision..."
-                        rows={2}
+                        editorClassName="[&_.ql-editor]:min-h-[96px]"
                       />
                     </div>
                   </div>
@@ -1328,15 +1352,14 @@ export default function CaseDigestEditorPage() {
               <CardTitle className="text-base font-serif">J. Personal Notes & Recitation Reminders</CardTitle>
             </CardHeader>
             <CardContent className="space-y-2">
-              <Textarea
+              <RichTextEditor
                 value={personalNotes}
-                onChange={(e) => {
-                  setPersonalNotes(e.target.value);
+                onChange={(value) => {
+                  setPersonalNotes(value);
                   setIsDirty(true);
                 }}
                 placeholder="Recitation questions your professor is known to ask, memory aids, distinctions, or bar exam pointers..."
-                rows={4}
-                className="leading-relaxed"
+                editorClassName="[&_.ql-editor]:min-h-[140px]"
               />
             </CardContent>
           </Card>
