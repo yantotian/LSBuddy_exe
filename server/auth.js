@@ -121,6 +121,7 @@ export function sessionFor(user) {
     token_type: 'bearer',
     expires_in: 7 * 24 * 3600,
     expires_at: Math.floor(Date.now() / 1000) + 7 * 24 * 3600,
+    refresh_token: token,
     user: publicUser(user),
   };
 }
