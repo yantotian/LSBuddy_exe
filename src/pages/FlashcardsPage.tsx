@@ -105,7 +105,8 @@ export default function FlashcardsPage() {
   // Study Practice Mode
   const [practiceMode, setPracticeMode] = useState(false);
   const [currentCardIndex, setCurrentCardIndex] = useState(0);
-  const [isFlipped, setIsFlipped] = useState(false);
+  const [isRevealed, setIsRevealed] = useState(false);
+  const [viewCard, setViewCard] = useState<Flashcard | null>(null);
 
   // Structured Custom Codal Provision Card Creator Modal state
   const [creatorOpen, setCreatorOpen] = useState(false);
@@ -121,7 +122,6 @@ export default function FlashcardsPage() {
   const [barNotesText, setBarNotesText] = useState('');
   const [subjectId, setSubjectId] = useState('');
   const [category, setCategory] = useState('Civil Law');
-  const [creatorPreviewFlipped, setCreatorPreviewFlipped] = useState(false);
   const [saving, setSaving] = useState(false);
 
   const [deleteCardId, setDeleteCardId] = useState<string | null>(null);
@@ -207,12 +207,11 @@ export default function FlashcardsPage() {
     setBarNotesText('');
     setSubjectId(selectedSubject !== 'all' ? selectedSubject : '');
     setCategory(selectedCategory !== 'all' ? selectedCategory : (availableCategories[0] || 'Civil Law'));
-    setCreatorPreviewFlipped(false);
     setCreatorOpen(true);
   };
 
-  const handleOpenEdit = (card: Flashcard, e: React.MouseEvent) => {
-    e.stopPropagation();
+  const handleOpenEdit = (card: Flashcard, e?: React.MouseEvent) => {
+    e?.stopPropagation();
     setEditingCard(card);
 
     const frontLines = (card.front_text ?? "").split('\n');
@@ -238,7 +237,6 @@ export default function FlashcardsPage() {
 
     setSubjectId(card.subject_id || '');
     setCategory(card.category || 'Civil Law');
-    setCreatorPreviewFlipped(false);
     setCreatorOpen(true);
   };
 
@@ -432,10 +430,10 @@ export default function FlashcardsPage() {
 
       if (currentCardIndex < filteredCards.length - 1) {
         setCurrentCardIndex((prev) => prev + 1);
-        setIsFlipped(false);
+        setIsRevealed(false);
       } else {
         toast.success('Completed all cards in this Leitner session!');
-        setIsFlipped(false);
+        setIsRevealed(false);
       }
     } catch (err: any) {
       toast.error('Failed to save Leitner review status: ' + err.message);
@@ -446,7 +444,7 @@ export default function FlashcardsPage() {
     setSelectedBox('due');
     setPracticeMode(true);
     setCurrentCardIndex(0);
-    setIsFlipped(false);
+    setIsRevealed(false);
   };
 
   const currentCard = filteredCards[currentCardIndex];
@@ -458,7 +456,7 @@ export default function FlashcardsPage() {
         <div>
           <div className="flex items-center gap-2">
             <h1 className="text-2xl sm:text-3xl font-serif font-bold tracking-tight text-foreground">
-              Codal Provision Flashcards
+              Codal Provisions
             </h1>
             <Badge variant="outline" className="text-xs font-mono text-accent border-accent/40">
               Leitner Spaced Repetition
@@ -487,7 +485,7 @@ export default function FlashcardsPage() {
               onClick={() => {
                 setPracticeMode(!practiceMode);
                 setCurrentCardIndex(0);
-                setIsFlipped(false);
+                setIsRevealed(false);
               }}
             >
               {practiceMode ? (
@@ -656,34 +654,30 @@ export default function FlashcardsPage() {
             className="h-1.5"
           />
 
-          {/* Interactive Flip Card with Refined Typography and Line Heights */}
-          <div
-            onClick={() => setIsFlipped(!isFlipped)}
-            className="min-h-[360px] p-8 md:p-10 rounded-xl border border-border bg-card shadow-sm flex flex-col justify-between cursor-pointer hover:border-accent/60 transition-all select-none"
-          >
+          {/* Codal Provision Card */}
+          <div className="min-h-[360px] p-8 md:p-10 rounded-xl border border-border bg-card shadow-sm flex flex-col justify-between">
             <div>
               <div className="flex items-center justify-between text-xs font-mono text-muted-foreground mb-6 pb-2 border-b border-border/40">
                 <span className="uppercase tracking-widest text-[11px] text-accent font-bold">
-                  {isFlipped ? 'VERBATIM TEXT & ELEMENTS (BACK)' : 'PROVISION & RECITATION PROMPT (FRONT)'}
+                  {isRevealed ? 'CODAL TEXT & ELEMENTS' : 'PROVISION PROMPT'}
                 </span>
-                <span className="text-[11px] text-muted-foreground flex items-center gap-1">
-                  <RotateCcw className="h-3.5 w-3.5" /> Tap card to flip
+                <span className="text-[11px] text-muted-foreground">
+                  {isRevealed ? 'Rate your recall' : 'Reveal when ready'}
                 </span>
               </div>
 
-              {/* Refined Font Scale and Spacing */}
-              <div className="py-4">
-                {!isFlipped ? (
-                  <div className="text-center py-6">
-                    <h2 className="whitespace-pre-line font-serif text-xl sm:text-2xl font-bold tracking-tight text-foreground leading-snug max-w-xl mx-auto">
-                      {currentCard.front_text}
-                    </h2>
-                    <p className="text-xs font-mono text-muted-foreground mt-4">
-                      {currentCard.deck_name}
-                    </p>
-                  </div>
-                ) : (
-                  <div className="whitespace-pre-line text-left text-sm sm:text-base leading-relaxed text-foreground font-sans space-y-3">
+              <div className="py-4 space-y-6">
+                <div className={isRevealed ? 'text-left' : 'text-center py-6'}>
+                  <h2 className="whitespace-pre-line font-serif text-xl sm:text-2xl font-bold tracking-tight text-foreground leading-snug max-w-xl mx-auto">
+                    {currentCard.front_text}
+                  </h2>
+                  <p className="text-xs font-mono text-muted-foreground mt-4">
+                    {currentCard.deck_name}
+                  </p>
+                </div>
+
+                {isRevealed && (
+                  <div className="pt-5 border-t border-border/60 whitespace-pre-line text-left text-sm sm:text-base leading-relaxed text-foreground font-sans">
                     {currentCard.back_text}
                   </div>
                 )}
@@ -691,12 +685,11 @@ export default function FlashcardsPage() {
             </div>
 
             <div className="text-center pt-4 border-t border-border/60 text-xs text-muted-foreground font-mono">
-              {!isFlipped ? 'Click card to check statutory requisites' : 'Rate your memory to schedule next Leitner review'}
+              {isRevealed ? 'Rate your memory to schedule next Leitner review' : 'Review the prompt, then reveal the codal provision'}
             </div>
           </div>
 
-          {/* Active Recall Confidence Controls with Leitner Box Scheduling Info */}
-          {isFlipped ? (
+          {isRevealed ? (
             <div className="space-y-3">
               <div className="text-center text-xs font-mono text-muted-foreground">
                 Rate your recitation accuracy (updates card's Leitner Box):
@@ -742,9 +735,9 @@ export default function FlashcardsPage() {
             </div>
           ) : (
             <div className="flex justify-center">
-              <Button onClick={() => setIsFlipped(true)} size="lg" className="w-full sm:w-64">
+              <Button onClick={() => setIsRevealed(true)} size="lg" className="w-full sm:w-64">
                 <Eye className="h-4 w-4 mr-2" />
-                Reveal Codal Provisions
+                Reveal Codal Provision
               </Button>
             </div>
           )}
@@ -757,7 +750,7 @@ export default function FlashcardsPage() {
               disabled={currentCardIndex === 0}
               onClick={() => {
                 setCurrentCardIndex((prev) => Math.max(0, prev - 1));
-                setIsFlipped(false);
+                setIsRevealed(false);
               }}
               className="text-xs"
             >
@@ -769,7 +762,7 @@ export default function FlashcardsPage() {
               disabled={currentCardIndex >= filteredCards.length - 1}
               onClick={() => {
                 setCurrentCardIndex((prev) => Math.min(filteredCards.length - 1, prev + 1));
-                setIsFlipped(false);
+                setIsRevealed(false);
               }}
               className="text-xs"
             >
@@ -808,7 +801,8 @@ export default function FlashcardsPage() {
                 return (
                   <Card
                     key={card.id}
-                    className={`h-full flex flex-col justify-between border-border hover:shadow-sm transition-shadow group ${
+                    onClick={() => setViewCard(card)}
+                    className={`h-full flex flex-col justify-between border-border hover:shadow-sm transition-shadow group cursor-pointer ${
                       due ? 'ring-1 ring-red-500/20' : ''
                     }`}
                   >
@@ -858,7 +852,7 @@ export default function FlashcardsPage() {
                           size="icon"
                           className="h-7 w-7 text-muted-foreground hover:text-foreground"
                           onClick={(e) => handleOpenEdit(card, e)}
-                          title="Edit Flashcard"
+                          title="Edit Provision"
                         >
                           <Edit2 className="h-3.5 w-3.5" />
                         </Button>
@@ -866,8 +860,8 @@ export default function FlashcardsPage() {
                           variant="ghost"
                           size="icon"
                           className="h-7 w-7 text-muted-foreground hover:text-destructive"
-                          onClick={() => setDeleteCardId(card.id)}
-                          title="Delete Flashcard"
+                          onClick={(e) => { e.stopPropagation(); setDeleteCardId(card.id); }}
+                          title="Delete Provision"
                         >
                           <Trash2 className="h-3.5 w-3.5" />
                         </Button>
@@ -1040,48 +1034,30 @@ export default function FlashcardsPage() {
               />
             </div>
 
-            {/* Live Card Preview Inside Creator */}
-            <div className="mt-4 p-4 rounded-lg border border-border bg-muted/20">
-              <div className="flex items-center justify-between mb-2">
-                <span className="text-xs font-mono font-semibold uppercase text-accent">
-                  Live Card Preview: {creatorPreviewFlipped ? 'Back (Codal Text & Elements)' : 'Front (Recitation Prompt)'}
-                </span>
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="sm"
-                  className="h-6 text-[11px] text-accent"
-                  onClick={() => setCreatorPreviewFlipped(!creatorPreviewFlipped)}
-                >
-                  <RotateCcw className="h-3 w-3 mr-1" /> Flip Preview
-                </Button>
+            {/* Live Preview */}
+            <div className="mt-4 p-4 rounded-lg border border-border bg-muted/20 space-y-3">
+              <div className="text-xs font-mono font-semibold uppercase text-accent">
+                Live Provision Preview
               </div>
-
-              <div
-                onClick={() => setCreatorPreviewFlipped(!creatorPreviewFlipped)}
-                className="p-5 rounded-md border border-border bg-card shadow-xs cursor-pointer min-h-[140px] flex flex-col justify-center"
-              >
-                {!creatorPreviewFlipped ? (
-                  <div className="text-center space-y-1">
-                    <div className="font-serif text-lg font-bold text-foreground">
-                      {articleSection || 'Article ...'}
-                    </div>
-                    {conceptTitle && (
-                      <div className="font-serif text-sm text-foreground/80 italic">
-                        ({conceptTitle})
-                      </div>
-                    )}
-                    <div className="text-[11px] font-mono text-muted-foreground pt-1">
-                      {computedDeckName} &bull; {category}
-                    </div>
+              <div className="p-5 rounded-md border border-border bg-card shadow-xs space-y-4">
+                <div className="space-y-1">
+                  <div className="font-serif text-lg font-bold text-foreground">
+                    {articleSection || 'Article ...'}
                   </div>
-                ) : (
-                  <div className="text-xs space-y-2 whitespace-pre-line leading-relaxed text-foreground/90 font-sans">
-                    <p className="font-medium text-foreground">{verbatimText || 'Codal provision text...'}</p>
-                    {elementsText && <p className="text-muted-foreground">{elementsText}</p>}
-                    {barNotesText && <p className="text-accent text-[11px] border-t border-border/40 pt-1">Recitation Notes: {barNotesText}</p>}
+                  {conceptTitle && (
+                    <div className="font-serif text-sm text-foreground/80 italic">
+                      ({conceptTitle})
+                    </div>
+                  )}
+                  <div className="text-[11px] font-mono text-muted-foreground pt-1">
+                    {computedDeckName} &bull; {category}
                   </div>
-                )}
+                </div>
+                <div className="text-xs space-y-2 whitespace-pre-line leading-relaxed text-foreground/90 font-sans border-t border-border/50 pt-3">
+                  <p className="font-medium text-foreground">{verbatimText || 'Codal provision text...'}</p>
+                  {elementsText && <p className="text-muted-foreground">{elementsText}</p>}
+                  {barNotesText && <p className="text-accent text-[11px] border-t border-border/40 pt-1">Recitation Notes: {barNotesText}</p>}
+                </div>
               </div>
             </div>
 
@@ -1097,13 +1073,53 @@ export default function FlashcardsPage() {
         </DialogContent>
       </Dialog>
 
+      {/* Provision Viewer */}
+      <Dialog open={!!viewCard} onOpenChange={(open) => !open && setViewCard(null)}>
+        <DialogContent className="max-w-[calc(100%-2rem)] md:max-w-2xl max-h-[90vh] overflow-y-auto">
+          {viewCard && (
+            <>
+              <DialogHeader>
+                <div className="flex flex-wrap items-center gap-2 mb-1">
+                  <Badge variant="outline" className="text-[10px] font-mono">
+                    Box {viewCard.leitner_box || 1}
+                  </Badge>
+                  <Badge variant="outline" className="text-[10px] font-mono">
+                    {viewCard.category}
+                  </Badge>
+                </div>
+                <DialogTitle className="font-serif text-xl sm:text-2xl whitespace-pre-line leading-snug">
+                  {viewCard.front_text}
+                </DialogTitle>
+                <DialogDescription className="text-xs font-mono">
+                  {viewCard.deck_name}
+                </DialogDescription>
+              </DialogHeader>
+              <div className="py-2 space-y-3">
+                <div className="text-xs font-mono uppercase font-semibold text-accent tracking-wider">
+                  Codal Text & Elements
+                </div>
+                <div className="whitespace-pre-line text-sm sm:text-base leading-relaxed text-foreground">
+                  {viewCard.back_text}
+                </div>
+              </div>
+              <DialogFooter className="pt-4 border-t border-border">
+                <Button variant="outline" onClick={() => setViewCard(null)}>Close</Button>
+                <Button onClick={() => { const c = viewCard; setViewCard(null); if (c) handleOpenEdit(c); }}>
+                  <Edit2 className="h-4 w-4 mr-1.5" /> Edit
+                </Button>
+              </DialogFooter>
+            </>
+          )}
+        </DialogContent>
+      </Dialog>
+
       {/* Delete Confirmation */}
       <AlertDialog open={!!deleteCardId} onOpenChange={(open) => !open && setDeleteCardId(null)}>
         <AlertDialogContent className="max-w-[calc(100%-2rem)] md:max-w-lg">
           <AlertDialogHeader>
-            <AlertDialogTitle className="font-serif">Delete Flashcard?</AlertDialogTitle>
+            <AlertDialogTitle className="font-serif">Delete Provision?</AlertDialogTitle>
             <AlertDialogDescription className="text-sm">
-              Are you sure you want to remove this codal flashcard?
+              Are you sure you want to remove this codal provision?
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>

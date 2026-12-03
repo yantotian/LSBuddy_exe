@@ -58,7 +58,7 @@ export function AppLayout({ children }: AppLayoutProps) {
     { label: 'Legal Citations', path: '/citations', icon: Bookmark, module: 'citations' },
     { label: 'Bar Questions', path: '/bar-questions', icon: HelpCircle, module: 'bar_questions' },
     { label: 'Case Digests', path: '/digests', icon: Scale, module: 'digests' },
-    { label: 'Codal Flashcards', path: '/flashcards', icon: Layers, module: 'flashcards' },
+    { label: 'Codal Provisions', path: '/flashcards', icon: Layers, module: 'flashcards' },
     { label: 'Timed Recitation', path: '/recitation', icon: Timer, module: 'recitation' },
     { label: 'Settings', path: '/settings', icon: Settings, module: 'settings' },
     ...(isAdmin ? [{ label: 'Administration', path: '/admin', icon: ShieldCheck, module: 'admin' }] : []),

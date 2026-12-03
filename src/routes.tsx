@@ -214,7 +214,7 @@ export const routes: RouteConfig[] = [
     ),
   },
   {
-    name: 'Codal Flashcards',
+    name: 'Codal Provisions',
     path: '/flashcards',
     element: (
       <AppLayout>
