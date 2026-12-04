@@ -1,6 +1,8 @@
 import React from 'react';
+import { ExternalLink } from 'lucide-react';
 import type { CaseDigest, Profile, TemplateType } from '@/types/database';
 import { isRichTextEmpty, normalizeRichText } from '@/utils/richText';
+import { safeHref } from '@/utils/safeUrl';
 
 interface DigestDocumentViewProps {
   digest: Partial<CaseDigest>;
@@ -133,6 +135,25 @@ export const DigestDocumentView: React.FC<DigestDocumentViewProps> = ({
               <strong className="text-black">Subject / Area of Law:</strong> {digest.area_of_law || 'General Law'}
               {digest.related_subject && ` (${digest.related_subject})`}
             </div>
+          )}
+        </div>
+      )}
+
+      {digest.source_url && (
+        <div className="mb-6 text-xs" data-pdf-avoid-break>
+          <span className="font-semibold text-black">Official e-Library / Gazette Source URL: </span>
+          {safeHref(digest.source_url) ? (
+            <a
+              href={safeHref(digest.source_url)}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1 text-accent underline underline-offset-2 break-all"
+            >
+              {digest.source_url.trim()}
+              <ExternalLink className="h-3 w-3 shrink-0" />
+            </a>
+          ) : (
+            <span className="text-muted-foreground italic">Unsafe URL hidden</span>
           )}
         </div>
       )}

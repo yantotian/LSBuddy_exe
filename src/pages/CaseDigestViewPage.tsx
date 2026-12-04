@@ -3,6 +3,7 @@ import {
   Copy,
   Download,
   Edit,
+  ExternalLink,
   Loader2,
   Presentation,
   Printer,
@@ -21,6 +22,7 @@ import { useAuth } from '@/contexts/AuthContext';
 import { supabase } from '@/db/client';
 import type { CaseDigest } from '@/types/database';
 import { exportDigestToPDF, sanitizeFileName, triggerBrowserPrint } from '@/utils/pdfExport';
+import { safeHref } from '@/utils/safeUrl';
 
 export default function CaseDigestViewPage() {
   // debug
@@ -270,6 +272,14 @@ export default function CaseDigestViewPage() {
 
         {/* Action Group */}
         <div className="flex flex-wrap items-center gap-2">
+          {digest.source_url && safeHref(digest.source_url) && (
+            <Button variant="outline" size="sm" asChild className="text-xs h-8">
+              <a href={safeHref(digest.source_url)} target="_blank" rel="noopener noreferrer">
+                <ExternalLink className="h-3.5 w-3.5 mr-1" />
+                Official Source
+              </a>
+            </Button>
+          )}
           <Button
             variant="ghost"
             size="icon"
