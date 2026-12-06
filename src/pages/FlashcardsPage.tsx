@@ -25,12 +25,13 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Progress } from '@/components/ui/progress';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { Textarea } from '@/components/ui/textarea';
 import { useAuth } from '@/contexts/AuthContext';
 import { fetchSubjects, supabase } from '@/db/client';
 import type { Flashcard, FlashcardConfidence, Subject } from '@/types/database';
 import { legalFieldsStorageKey, loadLegalFields } from '@/utils/legalFields';
 import { exportDigestToPDF, sanitizeFileName } from '@/utils/pdfExport';
+import { RichTextEditor } from '@/components/common/RichTextEditor';
+import { isRichTextEmpty, normalizeRichText, richTextToPlainText } from '@/utils/richText';
 
 const PHILIPPINE_CODAL_BOOKS = [
   { id: 'civil_code', name: 'Civil Code of the Philippines (R.A. 386)', category: 'Civil Law' },
@@ -223,8 +224,8 @@ export default function FlashcardsPage() {
     setConceptTitle(secondLine || card.front_text);
 
     const backParts = (card.back_text ?? "").split(/(?=Requisites:|Elements:)/i);
-    setVerbatimText(backParts[0]?.trim() || card.back_text);
-    setElementsText(backParts[1]?.trim() || '');
+    setVerbatimText(normalizeRichText(backParts[0]?.trim() || card.back_text || ''));
+    setElementsText(normalizeRichText(backParts[1]?.trim() || ''));
     setBarNotesText('');
 
     setSubjectId(card.subject_id || '');
@@ -251,9 +252,12 @@ export default function FlashcardsPage() {
       : customBookName ? `, ${customBookName.trim()}` : ''
   }${conceptTitle.trim() ? `\n(${conceptTitle.trim()})` : ''}`;
 
-  const assembledBackText = `${verbatimText.trim()}${
-    elementsText.trim() ? `\n\n${elementsText.trim()}` : ''
-  }${barNotesText.trim() ? `\n\nRecitation Notes / Pointers:\n${barNotesText.trim()}` : ''}`;
+  const notesHtml = barNotesText.trim()
+    ? `<p><strong>Recitation Notes / Pointers:</strong></p>${normalizeRichText(barNotesText.trim())}`
+    : '';
+  const assembledBackText = [verbatimText.trim(), elementsText.trim(), notesHtml]
+    .filter((v) => !isRichTextEmpty(v))
+    .join('<hr/>');
 
   const handleSaveCustomCodalCard = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -261,7 +265,7 @@ export default function FlashcardsPage() {
       toast.error('Article or Section number is required');
       return;
     }
-    if (!verbatimText.trim()) {
+    if (isRichTextEmpty(verbatimText)) {
       toast.error('Verbatim codal provision text is required');
       return;
     }
@@ -334,15 +338,15 @@ export default function FlashcardsPage() {
       const matchesCategory = selectedCategory === 'all' || c.category === selectedCategory;
       const matchesSearch = !q ||
         c.front_text?.toLowerCase().includes(q) ||
-        c.back_text?.toLowerCase().includes(q) ||
+        plain(c.back_text || '').toLowerCase().includes(q) ||
         c.deck_name?.toLowerCase().includes(q) ||
         c.category?.toLowerCase().includes(q);
       return matchesSubject && matchesCategory && matchesSearch;
     });
     const dir = sortOrder === 'asc' ? 1 : -1;
     return list.sort((a, b) => {
-      const af = (a.front_text || '').trim();
-      const bf = (b.front_text || '').trim();
+      const af = plain(a.front_text || '').trim();
+      const bf = plain(b.front_text || '').trim();
       const byText = af.localeCompare(bf, undefined, { sensitivity: 'base', numeric: true });
       if (byText !== 0) return byText * dir;
       const ad = (a.deck_name || '').localeCompare(b.deck_name || '', undefined, { sensitivity: 'base' });
@@ -397,6 +401,13 @@ export default function FlashcardsPage() {
       .replace(/"/g, '&quot;')
       .replace(/'/g, '&#39;');
 
+  const richDisplay = (s: string) => {
+    const raw = (s || '').trim();
+    if (!raw) return '';
+    return /<[a-z][\s\S]*>/i.test(raw) ? raw : normalizeRichText(raw);
+  };
+  const plain = (s: string) => richTextToPlainText(s || '');
+
   const compileSubjectOptions = useMemo(() => {
     const pool = cards.filter((c) => (compileField === 'all' ? true : c.category === compileField));
     const map = new Map<string, string>();
@@ -428,7 +439,7 @@ export default function FlashcardsPage() {
           { sensitivity: 'base' }
         );
         if (bySubject !== 0) return bySubject;
-        return (a.front_text || '').localeCompare(b.front_text || '', undefined, { sensitivity: 'base', numeric: true }) * dir;
+        return plain(a.front_text || '').localeCompare(plain(b.front_text || ''), undefined, { sensitivity: 'base', numeric: true }) * dir;
       });
 
     const byField = new Map<string, Flashcard[]>();
@@ -497,7 +508,7 @@ export default function FlashcardsPage() {
                 <div data-pdf-avoid-break="true" style="padding:8px 0 10px 0;border-bottom:1px dashed #e5e7eb;">
                   <div style="font-size:10px;color:#6b7280;font-family:ui-monospace,Consolas,monospace;margin-bottom:2px;">${i + 1}. ${escapeHtml(p.deck_name || '')}</div>
                   <div style="font-size:14px;font-weight:700;font-family:Georgia,'Times New Roman',serif;color:#111827;white-space:pre-line;line-height:1.35;">${escapeHtml(p.front_text || '')}</div>
-                  <div style="margin-top:6px;font-size:12px;line-height:1.6;color:#1f2937;white-space:pre-line;font-family:Arial,Helvetica,sans-serif;">${escapeHtml(p.back_text || '')}</div>
+                  <div style="margin-top:6px;font-size:12px;line-height:1.7;color:#1f2937;font-family:Arial,Helvetica,sans-serif;">${richDisplay(p.back_text || '')}</div>
                 </div>`
                 )
                 .join('')}
@@ -707,9 +718,10 @@ export default function FlashcardsPage() {
                 </div>
 
                 {isRevealed && (
-                  <div className="pt-5 border-t border-border/60 whitespace-pre-line text-left text-sm sm:text-base leading-relaxed text-foreground font-sans">
-                    {currentCard.back_text}
-                  </div>
+                  <div
+                    className="pt-5 border-t border-border/60 text-left text-sm sm:text-base leading-relaxed text-foreground font-sans prose prose-sm dark:prose-invert max-w-none [&_p]:my-1 [&_ol]:my-1 [&_ul]:my-1 [&_hr]:my-3"
+                    dangerouslySetInnerHTML={{ __html: richDisplay(currentCard.back_text) }}
+                  />
                 )}
               </div>
             </div>
@@ -817,7 +829,7 @@ export default function FlashcardsPage() {
 
                     {/* Refined Line Height */}
                     <CardContent className="text-xs text-muted-foreground/90 line-clamp-4 leading-relaxed font-sans">
-                      {card.back_text}
+                      {plain(card.back_text)}
                     </CardContent>
 
                     <CardFooter className="border-t border-border/60 pt-2 pb-2 flex items-center justify-between text-xs bg-muted/15">
@@ -961,53 +973,49 @@ export default function FlashcardsPage() {
 
             {/* Step 4: Verbatim Provision Text */}
             <div className="space-y-1.5">
-              <Label htmlFor="verbatim">
+              <Label>
                 Verbatim Codal Provision Text *{' '}
                 <span className="text-[11px] font-normal text-muted-foreground">
                   (Word-for-word statutory language)
                 </span>
               </Label>
-              <Textarea
-                id="verbatim"
+              <RichTextEditor
                 value={verbatimText}
-                onChange={(e) => setVerbatimText(e.target.value)}
+                onChange={setVerbatimText}
                 placeholder="An obligation is a juridical necessity to give, to do or not to do."
-                rows={3}
-                required
+                editorClassName="[&_.ql-editor]:min-h-[90px]"
               />
             </div>
 
             {/* Step 5: Essential Requisites / Elements Builder */}
             <div className="space-y-1.5">
-              <Label htmlFor="elements">
+              <Label>
                 Essential Elements / Requisites{' '}
                 <span className="text-[11px] font-normal text-muted-foreground">
                   (Numbered elements tested during recitation and bar exams)
                 </span>
               </Label>
-              <Textarea
-                id="elements"
+              <RichTextEditor
                 value={elementsText}
-                onChange={(e) => setElementsText(e.target.value)}
-                placeholder="Requisites:&#10;1. Active Subject (Creditor / Obligee)&#10;2. Passive Subject (Debtor / Obligor)&#10;3. Prestation (Object)&#10;4. Efficient Cause (Juridical Tie)"
-                rows={4}
+                onChange={setElementsText}
+                placeholder="Requisites: 1. Active Subject (Creditor / Obligee) 2. Passive Subject (Debtor / Obligor) 3. Prestation (Object) 4. Efficient Cause (Juridical Tie)"
+                editorClassName="[&_.ql-editor]:min-h-[110px]"
               />
             </div>
 
             {/* Step 6: Recitation Pointers / Doctrinal Notes */}
             <div className="space-y-1.5">
-              <Label htmlFor="barnotes">
+              <Label>
                 Recitation Pointers / Case Doctrines{' '}
                 <span className="text-[11px] font-normal text-muted-foreground">
                   (Correlative rights, exceptions, or leading Supreme Court holdings)
                 </span>
               </Label>
-              <Textarea
-                id="barnotes"
+              <RichTextEditor
                 value={barNotesText}
-                onChange={(e) => setBarNotesText(e.target.value)}
+                onChange={setBarNotesText}
                 placeholder="Distinguish natural obligations from civil obligations under Article 1423..."
-                rows={2}
+                editorClassName="[&_.ql-editor]:min-h-[80px]"
               />
             </div>
 
@@ -1030,10 +1038,20 @@ export default function FlashcardsPage() {
                     {computedDeckName} &bull; {category}
                   </div>
                 </div>
-                <div className="text-xs space-y-2 whitespace-pre-line leading-relaxed text-foreground/90 font-sans border-t border-border/50 pt-3">
-                  <p className="font-medium text-foreground">{verbatimText || 'Codal provision text...'}</p>
-                  {elementsText && <p className="text-muted-foreground">{elementsText}</p>}
-                  {barNotesText && <p className="text-accent text-[11px] border-t border-border/40 pt-1">Recitation Notes: {barNotesText}</p>}
+                <div className="text-xs space-y-2 leading-relaxed text-foreground/90 font-sans border-t border-border/50 pt-3">
+                  <div
+                    className="font-medium text-foreground prose prose-sm max-w-none [&_p]:my-1 [&_ol]:my-1 [&_ul]:my-1"
+                    dangerouslySetInnerHTML={{ __html: richDisplay(verbatimText) || '<p class="text-muted-foreground">Codal provision text...</p>' }}
+                  />
+                  {!isRichTextEmpty(elementsText) && (
+                    <div className="text-muted-foreground prose prose-sm max-w-none [&_p]:my-1 [&_ol]:my-1 [&_ul]:my-1 [&_hr]:my-2" dangerouslySetInnerHTML={{ __html: richDisplay(elementsText) }} />
+                  )}
+                  {barNotesText.trim() && (
+                    <div className="text-accent text-[11px] border-t border-border/40 pt-2 prose prose-sm max-w-none [&_p]:my-1 [&_ol]:my-1 [&_ul]:my-1">
+                      <p className="font-semibold not-prose text-accent text-[11px] mb-1">Recitation Notes / Pointers:</p>
+                      <div dangerouslySetInnerHTML={{ __html: richDisplay(barNotesText) }} />
+                    </div>
+                  )}
                 </div>
               </div>
             </div>
@@ -1079,9 +1097,10 @@ export default function FlashcardsPage() {
                   Codal Text & Elements
                 </div>
                 <div className="rounded-md border border-border/60 bg-muted/10 p-4 sm:p-5">
-                  <div className="whitespace-pre-line text-sm sm:text-base leading-7 text-foreground">
-                    {viewCard.back_text}
-                  </div>
+                  <div
+                    className="text-sm sm:text-base leading-7 text-foreground prose prose-sm dark:prose-invert max-w-none [&_p]:my-1.5 [&_ol]:my-1.5 [&_ul]:my-1.5 [&_hr]:my-3"
+                    dangerouslySetInnerHTML={{ __html: richDisplay(viewCard.back_text) }}
+                  />
                 </div>
                 <div className="text-[11px] font-mono text-muted-foreground pt-3 border-t border-border/50">
                   {viewCard.review_count ? `Reviewed ${viewCard.review_count} time(s)` : 'Not reviewed yet'}
