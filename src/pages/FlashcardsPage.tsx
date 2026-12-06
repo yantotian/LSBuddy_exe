@@ -1,15 +1,19 @@
 import {
+  ArrowDownAZ,
+  ArrowUpAZ,
   ChevronLeft,
   ChevronRight,
+  Download,
   Edit2,
   Eye,
+  FileText,
   Layers,
   Play,
   ScrollText,
   Search,
   Trash2,
 } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { toast } from 'sonner';
 import { EmptyState } from '@/components/common/EmptyState';
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from '@/components/ui/alert-dialog';
@@ -26,6 +30,7 @@ import { useAuth } from '@/contexts/AuthContext';
 import { fetchSubjects, supabase } from '@/db/client';
 import type { Flashcard, FlashcardConfidence, Subject } from '@/types/database';
 import { legalFieldsStorageKey, loadLegalFields } from '@/utils/legalFields';
+import { exportDigestToPDF, sanitizeFileName } from '@/utils/pdfExport';
 
 const PHILIPPINE_CODAL_BOOKS = [
   { id: 'civil_code', name: 'Civil Code of the Philippines (R.A. 386)', category: 'Civil Law' },
@@ -86,6 +91,12 @@ export default function FlashcardsPage() {
   const [selectedSubject, setSelectedSubject] = useState('all');
   const [selectedCategory, setSelectedCategory] = useState('all');
   const [searchQuery, setSearchQuery] = useState('');
+  const [sortOrder, setSortOrder] = useState<'asc' | 'desc'>('asc');
+
+  // Compilation PDF
+  const [compileOpen, setCompileOpen] = useState(false);
+  const [compileField, setCompileField] = useState('all');
+  const [compilingPdf, setCompilingPdf] = useState(false);
 
   // Study Practice Mode
   const [practiceMode, setPracticeMode] = useState(false);
@@ -314,18 +325,30 @@ export default function FlashcardsPage() {
     }
   };
 
-  // Filter cards by Subject, Category, and Search
-  const filteredCards = cards.filter((c) => {
-    const matchesSubject = selectedSubject === 'all' || c.subject_id === selectedSubject;
-    const matchesCategory = selectedCategory === 'all' || c.category === selectedCategory;
+  // Filter + sort cards
+  const filteredCards = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    const matchesSearch = !q ||
-      c.front_text?.toLowerCase().includes(q) ||
-      c.back_text?.toLowerCase().includes(q) ||
-      c.deck_name?.toLowerCase().includes(q) ||
-      c.category?.toLowerCase().includes(q);
-    return matchesSubject && matchesCategory && matchesSearch;
-  });
+    const list = cards.filter((c) => {
+      const matchesSubject = selectedSubject === 'all' || c.subject_id === selectedSubject;
+      const matchesCategory = selectedCategory === 'all' || c.category === selectedCategory;
+      const matchesSearch = !q ||
+        c.front_text?.toLowerCase().includes(q) ||
+        c.back_text?.toLowerCase().includes(q) ||
+        c.deck_name?.toLowerCase().includes(q) ||
+        c.category?.toLowerCase().includes(q);
+      return matchesSubject && matchesCategory && matchesSearch;
+    });
+    const dir = sortOrder === 'asc' ? 1 : -1;
+    return list.sort((a, b) => {
+      const af = (a.front_text || '').trim();
+      const bf = (b.front_text || '').trim();
+      const byText = af.localeCompare(bf, undefined, { sensitivity: 'base', numeric: true });
+      if (byText !== 0) return byText * dir;
+      const ad = (a.deck_name || '').localeCompare(b.deck_name || '', undefined, { sensitivity: 'base' });
+      if (ad !== 0) return ad * dir;
+      return (a.created_at || '').localeCompare(b.created_at || '') * dir;
+    });
+  }, [cards, selectedSubject, selectedCategory, searchQuery, sortOrder]);
 
   const availableCategories = Array.from(
     new Set([...legalFields, ...cards.map((c) => c.category).filter(Boolean)])
@@ -365,6 +388,127 @@ export default function FlashcardsPage() {
     }
   };
 
+  const escapeHtml = (s: string) =>
+    (s || '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+
+  const compileGroups = useMemo(() => {
+    const pool = cards
+      .filter((c) => (compileField === 'all' ? true : c.category === compileField))
+      .sort((a, b) => {
+        const dir = sortOrder === 'asc' ? 1 : -1;
+        const byField = (a.category || '').localeCompare(b.category || '', undefined, { sensitivity: 'base' });
+        if (byField !== 0) return byField;
+        const bySubject = (a.subjects?.subject_name || a.deck_name || '').localeCompare(
+          b.subjects?.subject_name || b.deck_name || '',
+          undefined,
+          { sensitivity: 'base' }
+        );
+        if (bySubject !== 0) return bySubject;
+        return (a.front_text || '').localeCompare(b.front_text || '', undefined, { sensitivity: 'base', numeric: true }) * dir;
+      });
+
+    const byField = new Map<string, Flashcard[]>();
+    for (const c of pool) {
+      const field = c.category || 'Uncategorized';
+      if (!byField.has(field)) byField.set(field, []);
+      byField.get(field)!.push(c);
+    }
+
+    return Array.from(byField.entries())
+      .sort((a, b) => a[0].localeCompare(b[0], undefined, { sensitivity: 'base' }))
+      .map(([field, items]) => {
+        const bySubject = new Map<string, Flashcard[]>();
+        for (const c of items) {
+          const subject = c.subjects?.subject_name || c.deck_name || 'General';
+          if (!bySubject.has(subject)) bySubject.set(subject, []);
+          bySubject.get(subject)!.push(c);
+        }
+        const subjectsList = Array.from(bySubject.entries())
+          .sort((a, b) => a[0].localeCompare(b[0], undefined, { sensitivity: 'base' }))
+          .map(([subject, provisions]) => ({ subject, provisions }));
+        return { field, subjects: subjectsList, count: items.length };
+      });
+  }, [cards, compileField, sortOrder]);
+
+  const compileCount = useMemo(() => compileGroups.reduce((n, g) => n + g.count, 0), [compileGroups]);
+
+  const handleGenerateCompilationPdf = async () => {
+    if (compileCount === 0) {
+      toast.error('No codal provisions to compile for the selected legal field.');
+      return;
+    }
+    setCompilingPdf(true);
+    const host = document.createElement('div');
+    host.style.position = 'fixed';
+    host.style.left = '-10000px';
+    host.style.top = '0';
+    host.style.width = '794px';
+    host.style.background = '#ffffff';
+    host.style.zIndex = '-1';
+    const id = `codal-compilation-${Date.now()}`;
+    const fieldLabel = compileField === 'all' ? 'All Legal Fields' : compileField;
+    const dateLabel = new Date().toLocaleDateString('en-PH', { year: 'numeric', month: 'long', day: 'numeric' });
+    const body = compileGroups
+      .map(
+        (g) => `
+        <section style="margin-bottom:18px;">
+          <div style="background:#f3f4f6;border:1px solid #d1d5db;padding:8px 10px;margin-bottom:10px;">
+            <div style="font-size:11px;letter-spacing:1.5px;text-transform:uppercase;color:#6b7280;font-weight:700;">Legal Field</div>
+            <h2 style="margin:2px 0 0;font-size:20px;font-family:Georgia,'Times New Roman',serif;color:#111827;">${escapeHtml(g.field)}</h2>
+          </div>
+          ${g.subjects
+            .map(
+              (s) => `
+            <div style="margin:0 0 14px 0;">
+              <div data-pdf-keep-with-next="true" style="font-size:11px;letter-spacing:1px;text-transform:uppercase;color:#374151;font-weight:700;border-bottom:1px solid #e5e7eb;padding-bottom:4px;margin-bottom:8px;">
+                Subject: ${escapeHtml(s.subject)}
+              </div>
+              ${s.provisions
+                .map(
+                  (p, i) => `
+                <div data-pdf-avoid-break="true" style="padding:8px 0 10px 0;border-bottom:1px dashed #e5e7eb;">
+                  <div style="font-size:10px;color:#6b7280;font-family:ui-monospace,Consolas,monospace;margin-bottom:2px;">${i + 1}. ${escapeHtml(p.deck_name || '')}</div>
+                  <div style="font-size:14px;font-weight:700;font-family:Georgia,'Times New Roman',serif;color:#111827;white-space:pre-line;line-height:1.35;">${escapeHtml(p.front_text || '')}</div>
+                  <div style="margin-top:6px;font-size:12px;line-height:1.6;color:#1f2937;white-space:pre-line;font-family:Arial,Helvetica,sans-serif;">${escapeHtml(p.back_text || '')}</div>
+                </div>`
+                )
+                .join('')}
+            </div>`
+            )
+            .join('')}
+        </section>`
+      )
+      .join('');
+
+    host.innerHTML = `
+      <div id="${id}" style="width:794px;padding:28px 30px;background:#fff;color:#111827;font-family:Arial,Helvetica,sans-serif;">
+        <div style="text-align:center;border-bottom:2px solid #111827;padding-bottom:12px;margin-bottom:18px;">
+          <div style="font-size:10px;letter-spacing:2px;text-transform:uppercase;color:#6b7280;font-weight:700;">LexStudious PH</div>
+          <h1 style="margin:6px 0 4px;font-size:26px;font-family:Georgia,'Times New Roman',serif;">Codal Provisions Compilation</h1>
+          <div style="font-size:12px;color:#374151;">${escapeHtml(fieldLabel)} &bull; ${compileCount} provision(s) &bull; ${escapeHtml(dateLabel)}</div>
+          <div style="font-size:10px;color:#6b7280;margin-top:4px;">Arranged ${sortOrder === 'asc' ? 'ascending (A–Z)' : 'descending (Z–A)'}; categorized by legal field and law subject.</div>
+        </div>
+        ${body}
+      </div>`;
+    document.body.appendChild(host);
+    try {
+      const name = sanitizeFileName(`Codal_Compilation_${fieldLabel.replace(/[^a-zA-Z0-9]+/g, '_')}`);
+      await exportDigestToPDF(id, name, 'A4', { title: `Codal Provisions Compilation - ${fieldLabel}` });
+      toast.success('Codal compilation PDF generated.');
+      setCompileOpen(false);
+    } catch (err: any) {
+      toast.error('Failed to generate PDF: ' + (err?.message || err));
+    } finally {
+      host.remove();
+      setCompilingPdf(false);
+    }
+  };
+
   const currentCard = filteredCards[currentCardIndex];
 
   return (
@@ -383,6 +527,15 @@ export default function FlashcardsPage() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          <Button
+            variant="outline"
+            onClick={() => { setCompileField(selectedCategory); setCompileOpen(true); }}
+            title="Generate a PDF compilation of codal provisions"
+          >
+            <Download className="h-4 w-4 mr-1.5" />
+            Compile PDF
+          </Button>
+
           {filteredCards.length > 0 && (
             <Button
               variant={practiceMode ? 'outline' : 'secondary'}
@@ -454,11 +607,22 @@ export default function FlashcardsPage() {
               ))}
             </SelectContent>
           </Select>
+
+          <Button
+            variant="outline"
+            size="sm"
+            className="h-10 gap-1.5 font-mono text-xs"
+            onClick={() => { setSortOrder((o) => (o === 'asc' ? 'desc' : 'asc')); setCurrentCardIndex(0); setIsRevealed(false); }}
+            title={sortOrder === 'asc' ? 'Sorted A–Z (click for Z–A)' : 'Sorted Z–A (click for A–Z)'}
+          >
+            {sortOrder === 'asc' ? <ArrowDownAZ className="h-4 w-4" /> : <ArrowUpAZ className="h-4 w-4" />}
+            {sortOrder === 'asc' ? 'A–Z' : 'Z–A'}
+          </Button>
         </div>
 
-        {(searchQuery || selectedCategory !== 'all' || selectedSubject !== 'all') && (
-          <div className="flex items-center gap-2 self-start sm:self-auto">
-            <span className="text-xs text-muted-foreground font-mono">{filteredCards.length} result(s)</span>
+        <div className="flex items-center gap-2 self-start sm:self-auto">
+          <span className="text-xs text-muted-foreground font-mono">{filteredCards.length} provision(s)</span>
+          {(searchQuery || selectedCategory !== 'all' || selectedSubject !== 'all') && (
             <Button
               variant="ghost"
               size="sm"
@@ -467,8 +631,8 @@ export default function FlashcardsPage() {
             >
               Clear
             </Button>
-          </div>
-        )}
+          )}
+        </div>
       </div>
 
       {/* Practice Mode Active Session */}
@@ -901,6 +1065,64 @@ export default function FlashcardsPage() {
               </DialogFooter>
             </>
           )}
+        </DialogContent>
+      </Dialog>
+
+      {/* Compile Codal Provisions PDF */}
+      <Dialog open={compileOpen} onOpenChange={setCompileOpen}>
+        <DialogContent className="max-w-[calc(100%-2rem)] md:max-w-lg">
+          <DialogHeader>
+            <div className="flex items-center gap-2">
+              <FileText className="h-5 w-5 text-accent" />
+              <DialogTitle className="font-serif text-xl">Compile Codal Provisions (PDF)</DialogTitle>
+            </div>
+            <DialogDescription className="text-xs">
+              Generate a printable PDF compilation, categorized by legal field and law subject.
+            </DialogDescription>
+          </DialogHeader>
+
+          <div className="space-y-4 py-2">
+            <div className="space-y-1.5">
+              <Label>Legal Field</Label>
+              <Select value={compileField} onValueChange={setCompileField}>
+                <SelectTrigger>
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="all">All Legal Fields</SelectItem>
+                  {availableCategories.map((cat) => (
+                    <SelectItem key={cat} value={cat}>{cat}</SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+
+            <div className="rounded-md border border-border bg-muted/20 p-3 text-xs space-y-1.5">
+              <div className="flex items-center justify-between">
+                <span className="text-muted-foreground">Provisions to include</span>
+                <span className="font-mono font-semibold text-foreground">{compileCount}</span>
+              </div>
+              <div className="flex items-center justify-between">
+                <span className="text-muted-foreground">Order</span>
+                <span className="font-mono text-foreground">{sortOrder === 'asc' ? 'Ascending (A–Z)' : 'Descending (Z–A)'}</span>
+              </div>
+              <div className="flex items-center justify-between">
+                <span className="text-muted-foreground">Grouping</span>
+                <span className="text-foreground">Legal field → Law subject</span>
+              </div>
+            </div>
+            <p className="text-[11px] text-muted-foreground">
+              Tip: use the A–Z button on the page to switch between ascending and descending before generating.
+            </p>
+          </div>
+
+          <DialogFooter className="pt-2 border-t border-border">
+            <Button type="button" variant="outline" onClick={() => setCompileOpen(false)}>Cancel</Button>
+            <Button onClick={handleGenerateCompilationPdf} disabled={compilingPdf || compileCount === 0}>
+              <Download className="h-4 w-4 mr-1.5" />
+              {compilingPdf ? 'Generating...' : 'Generate PDF'}
+            </Button>
+          </DialogFooter>
         </DialogContent>
       </Dialog>
 
