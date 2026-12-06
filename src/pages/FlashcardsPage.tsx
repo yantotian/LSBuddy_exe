@@ -330,6 +330,21 @@ export default function FlashcardsPage() {
     }
   };
 
+  const escapeHtml = (s: string) =>
+    (s || '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+
+  const richDisplay = (s: string) => {
+    const raw = (s || '').trim();
+    if (!raw) return '';
+    return /<[a-z][\s\S]*>/i.test(raw) ? raw : normalizeRichText(raw);
+  };
+  const plain = (s: string) => richTextToPlainText(s || '');
+
   // Filter + sort cards
   const filteredCards = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -392,21 +407,6 @@ export default function FlashcardsPage() {
       toast.error('Failed to save review: ' + err.message);
     }
   };
-
-  const escapeHtml = (s: string) =>
-    (s || '')
-      .replace(/&/g, '&amp;')
-      .replace(/</g, '&lt;')
-      .replace(/>/g, '&gt;')
-      .replace(/"/g, '&quot;')
-      .replace(/'/g, '&#39;');
-
-  const richDisplay = (s: string) => {
-    const raw = (s || '').trim();
-    if (!raw) return '';
-    return /<[a-z][\s\S]*>/i.test(raw) ? raw : normalizeRichText(raw);
-  };
-  const plain = (s: string) => richTextToPlainText(s || '');
 
   const compileSubjectOptions = useMemo(() => {
     const pool = cards.filter((c) => (compileField === 'all' ? true : c.category === compileField));
