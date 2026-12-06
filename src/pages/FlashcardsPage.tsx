@@ -1052,35 +1052,44 @@ export default function FlashcardsPage() {
 
       {/* Provision Viewer */}
       <Dialog open={!!viewCard} onOpenChange={(open) => !open && setViewCard(null)}>
-        <DialogContent className="max-w-[calc(100%-2rem)] md:max-w-2xl max-h-[90vh] overflow-y-auto">
+        <DialogContent className="max-w-[calc(100%-2rem)] md:max-w-2xl max-h-[90vh] overflow-y-auto p-5 sm:p-7 gap-5">
           {viewCard && (
             <>
-              <DialogHeader>
-                <div className="flex flex-wrap items-center gap-2 mb-1">
+              <DialogHeader className="space-y-2 pr-8 text-left">
+                <div className="flex flex-wrap items-center gap-2">
                   <Badge variant="outline" className="text-[10px] font-mono">
                     {viewCard.category}
                   </Badge>
+                  {viewCard.subjects && (
+                    <Badge variant="secondary" className="text-[10px] font-mono">
+                      {viewCard.subjects.course_code || viewCard.subjects.subject_name}
+                    </Badge>
+                  )}
                 </div>
-                <DialogTitle className="font-serif text-xl sm:text-2xl whitespace-pre-line leading-snug">
+                <DialogTitle className="font-serif text-xl sm:text-2xl whitespace-pre-line leading-snug text-foreground">
                   {viewCard.front_text}
                 </DialogTitle>
-                <DialogDescription className="text-xs font-mono">
+                <DialogDescription className="text-xs font-mono text-muted-foreground">
                   {viewCard.deck_name}
                 </DialogDescription>
               </DialogHeader>
-              <div className="py-2 space-y-3">
-                <div className="text-xs font-mono uppercase font-semibold text-accent tracking-wider">
+
+              <div className="space-y-4">
+                <div className="text-[11px] font-mono uppercase font-semibold text-accent tracking-wider">
                   Codal Text & Elements
                 </div>
-                <div className="whitespace-pre-line text-sm sm:text-base leading-relaxed text-foreground">
-                  {viewCard.back_text}
+                <div className="rounded-md border border-border/60 bg-muted/10 p-4 sm:p-5">
+                  <div className="whitespace-pre-line text-sm sm:text-base leading-7 text-foreground">
+                    {viewCard.back_text}
+                  </div>
                 </div>
-                <div className="text-[11px] font-mono text-muted-foreground pt-2 border-t border-border/40">
+                <div className="text-[11px] font-mono text-muted-foreground pt-3 border-t border-border/50">
                   {viewCard.review_count ? `Reviewed ${viewCard.review_count} time(s)` : 'Not reviewed yet'}
                   {viewCard.last_reviewed_at ? ` • Last: ${new Date(viewCard.last_reviewed_at).toLocaleDateString()}` : ''}
                 </div>
               </div>
-              <DialogFooter className="pt-4 border-t border-border">
+
+              <DialogFooter className="pt-4 border-t border-border gap-2 sm:gap-0">
                 <Button variant="outline" onClick={() => setViewCard(null)}>Close</Button>
                 <Button onClick={() => { const c = viewCard; setViewCard(null); if (c) handleOpenEdit(c); }}>
                   <Edit2 className="h-4 w-4 mr-1.5" /> Edit
