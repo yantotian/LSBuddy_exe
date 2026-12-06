@@ -20,6 +20,11 @@ const MAX_AVOID_BLOCK_RATIO = 0.25;
 interface PdfMeta {
   title?: string;
   grNumber?: string | null;
+  subject?: string;
+  author?: string;
+  footerLabel?: string;
+  notFoundMessage?: string;
+  emptyMessage?: string;
 }
 
 interface AvoidZone {
@@ -233,8 +238,8 @@ function truncateText(pdf: jsPDF, text: string, maxWidth: number): string {
   return truncated ? `${truncated}...` : '';
 }
 
-export function sanitizeFileName(caseTitle: string, grNumber?: string | null): string {
-  const cleanTitle = (caseTitle || 'Case_Digest')
+export function sanitizeFileName(caseTitle: string, grNumber?: string | null, suffix = ''): string {
+  const cleanTitle = (caseTitle || 'Document')
     .trim()
     .replace(/[^a-zA-Z0-9_\s-]/g, '')
     .replace(/\s+/g, '_');
@@ -244,12 +249,10 @@ export function sanitizeFileName(caseTitle: string, grNumber?: string | null): s
     : '';
 
   const parts = [cleanTitle];
-  if (cleanGR) {
-    parts.push(cleanGR);
-  }
-  parts.push('Case_Digest');
+  if (cleanGR) parts.push(cleanGR);
+  if (suffix) parts.push(suffix.trim().replace(/[^a-zA-Z0-9_\s-]/g, '').replace(/\s+/g, '_'));
 
-  return `${parts.join('_')}.pdf`;
+  return `${parts.join('_') || 'Document'}.pdf`;
 }
 
 export async function exportDigestToPDF(
@@ -260,7 +263,7 @@ export async function exportDigestToPDF(
 ): Promise<void> {
   const element = document.getElementById(elementId);
   if (!element) {
-    throw new Error('Digest preview element not found for PDF export');
+    throw new Error(meta.notFoundMessage || 'Document preview element not found for PDF export');
   }
 
   const [pageWidth, pageHeight] = PAGE_FORMATS[paperSize] || PAGE_FORMATS.A4;
@@ -357,7 +360,7 @@ export async function exportDigestToPDF(
   }
 
   if (slices.length === 0) {
-    throw new Error('The digest document is empty');
+    throw new Error(meta.emptyMessage || 'The document is empty');
   }
 
   const pdf = new jsPDF({
@@ -367,8 +370,11 @@ export async function exportDigestToPDF(
     compress: true,
   });
 
-  const documentTitle = meta.title?.trim() || 'Case Digest';
+  const documentTitle = meta.title?.trim() || 'Document';
   const grNumber = meta.grNumber?.trim() || '';
+  const subject = meta.subject?.trim() || 'Document';
+  const author = meta.author?.trim() || 'LexStudious PH';
+  const footerLabel = meta.footerLabel?.trim() || 'LexStudious PH';
   const totalPages = slices.length;
   const headerTextY = PAGE_MARGIN_Y_MM - 6.5;
   const headerLineY = PAGE_MARGIN_Y_MM - 3.5;
@@ -377,9 +383,9 @@ export async function exportDigestToPDF(
 
   pdf.setProperties({
     title: documentTitle,
-    subject: 'Case Digest',
-    author: 'LexStudious PH',
-    creator: 'LexStudious PH',
+    subject,
+    author,
+    creator: author,
   });
 
   slices.forEach((slice, index) => {
@@ -416,7 +422,7 @@ export async function exportDigestToPDF(
     pdf.setDrawColor(190);
     pdf.setLineWidth(0.2);
     pdf.line(PAGE_MARGIN_X_MM, footerLineY, pageWidth - PAGE_MARGIN_X_MM, footerLineY);
-    pdf.text('LexStudious PH | Case Digest', PAGE_MARGIN_X_MM, footerTextY);
+    pdf.text(footerLabel, PAGE_MARGIN_X_MM, footerTextY);
     pdf.text(`Page ${index + 1} of ${totalPages}`, pageWidth - PAGE_MARGIN_X_MM, footerTextY, {
       align: 'right',
     });

@@ -96,6 +96,7 @@ export default function FlashcardsPage() {
   // Compilation PDF
   const [compileOpen, setCompileOpen] = useState(false);
   const [compileField, setCompileField] = useState('all');
+  const [compileSubject, setCompileSubject] = useState('all');
   const [compilingPdf, setCompilingPdf] = useState(false);
 
   // Study Practice Mode
@@ -396,9 +397,27 @@ export default function FlashcardsPage() {
       .replace(/"/g, '&quot;')
       .replace(/'/g, '&#39;');
 
+  const compileSubjectOptions = useMemo(() => {
+    const pool = cards.filter((c) => (compileField === 'all' ? true : c.category === compileField));
+    const map = new Map<string, string>();
+    for (const c of pool) {
+      const name = c.subjects?.subject_name || c.deck_name || 'General';
+      const key = c.subject_id || `name:${name}`;
+      if (!map.has(key)) map.set(key, name);
+    }
+    return Array.from(map.entries())
+      .map(([key, name]) => ({ key, name }))
+      .sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }));
+  }, [cards, compileField]);
+
   const compileGroups = useMemo(() => {
     const pool = cards
       .filter((c) => (compileField === 'all' ? true : c.category === compileField))
+      .filter((c) => {
+        if (compileSubject === 'all') return true;
+        const key = c.subject_id || `name:${c.subjects?.subject_name || c.deck_name || 'General'}`;
+        return key === compileSubject;
+      })
       .sort((a, b) => {
         const dir = sortOrder === 'asc' ? 1 : -1;
         const byField = (a.category || '').localeCompare(b.category || '', undefined, { sensitivity: 'base' });
@@ -433,13 +452,13 @@ export default function FlashcardsPage() {
           .map(([subject, provisions]) => ({ subject, provisions }));
         return { field, subjects: subjectsList, count: items.length };
       });
-  }, [cards, compileField, sortOrder]);
+  }, [cards, compileField, compileSubject, sortOrder]);
 
   const compileCount = useMemo(() => compileGroups.reduce((n, g) => n + g.count, 0), [compileGroups]);
 
   const handleGenerateCompilationPdf = async () => {
     if (compileCount === 0) {
-      toast.error('No codal provisions to compile for the selected legal field.');
+      toast.error('No codal provisions to compile for the selected filters.');
       return;
     }
     setCompilingPdf(true);
@@ -452,6 +471,10 @@ export default function FlashcardsPage() {
     host.style.zIndex = '-1';
     const id = `codal-compilation-${Date.now()}`;
     const fieldLabel = compileField === 'all' ? 'All Legal Fields' : compileField;
+    const subjectLabel =
+      compileSubject === 'all'
+        ? 'All Law Subjects'
+        : compileSubjectOptions.find((s) => s.key === compileSubject)?.name || 'Selected Law Subject';
     const dateLabel = new Date().toLocaleDateString('en-PH', { year: 'numeric', month: 'long', day: 'numeric' });
     const body = compileGroups
       .map(
@@ -1084,7 +1107,13 @@ export default function FlashcardsPage() {
           <div className="space-y-4 py-2">
             <div className="space-y-1.5">
               <Label>Legal Field</Label>
-              <Select value={compileField} onValueChange={setCompileField}>
+              <Select
+                value={compileField}
+                onValueChange={(v) => {
+                  setCompileField(v);
+                  setCompileSubject('all');
+                }}
+              >
                 <SelectTrigger>
                   <SelectValue />
                 </SelectTrigger>
@@ -1095,6 +1124,22 @@ export default function FlashcardsPage() {
                   ))}
                 </SelectContent>
               </Select>
+            </div>
+
+            <div className="space-y-1.5">
+              <Label>Law Subject</Label>
+              <Select value={compileSubject} onValueChange={setCompileSubject}>
+                <SelectTrigger>
+                  <SelectValue placeholder="All Law Subjects" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="all">All Law Subjects</SelectItem>
+                  {compileSubjectOptions.map((s) => (
+                    <SelectItem key={s.key} value={s.key}>{s.name}</SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+              <p className="text-[11px] text-muted-foreground">Filter which law subject(s) to include in the compilation.</p>
             </div>
 
             <div className="rounded-md border border-border bg-muted/20 p-3 text-xs space-y-1.5">

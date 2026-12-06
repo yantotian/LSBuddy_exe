@@ -218,12 +218,12 @@ export default function CaseDigestViewPage() {
     if (!digest) return;
     setExporting(true);
     try {
-      const fileName = sanitizeFileName(digest.case_title, digest.gr_number);
+      const fileName = sanitizeFileName(digest.case_title, digest.gr_number, 'Case_Digest');
       await exportDigestToPDF(
-        'digest-printable-document',
+        'digest-preview',
         fileName,
-        (profile?.preferred_paper_size as any) || 'A4',
-        { title: digest.case_title, grNumber: digest.gr_number }
+        paperSize,
+        { title: digest.case_title, grNumber: digest.gr_number, subject: 'Case Digest', footerLabel: 'LexStudious PH | Case Digest', notFoundMessage: 'Digest preview element not found for PDF export', emptyMessage: 'The digest document is empty' }
       );
       toast.success(`Exported ${fileName} successfully`);
     } catch (err: any) {
