@@ -5,6 +5,7 @@ import {
   ChevronRight,
   FileText,
   HelpCircle,
+  Layers,
   Plus,
   Scale,
   Star,
@@ -24,7 +25,7 @@ import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle }
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { useAuth } from '@/contexts/AuthContext';
 import { fetchSubjects, supabase } from '@/db/client';
-import type { BarQuestion, CaseDigest, Examination, StudyNote, StudyTask, Subject } from '@/types/database';
+import type { BarQuestion, CaseDigest, Examination, Flashcard, StudyNote, StudyTask, Subject } from '@/types/database';
 
 export default function SubjectDetailPage() {
   const { id } = useParams<{ id: string }>();
@@ -37,6 +38,7 @@ export default function SubjectDetailPage() {
   const [tasks, setTasks] = useState<StudyTask[]>([]);
   const [exams, setExams] = useState<Examination[]>([]);
   const [barQuestions, setBarQuestions] = useState<BarQuestion[]>([]);
+  const [codals, setCodals] = useState<Flashcard[]>([]);
   const [allSubjects, setAllSubjects] = useState<Subject[]>([]);
   const [loading, setLoading] = useState(true);
 
@@ -66,6 +68,7 @@ export default function SubjectDetailPage() {
         { data: taskData },
         { data: examData },
         { data: barQData },
+        { data: codalData },
         { data: subjectList },
       ] = await Promise.all([
         supabase
@@ -79,25 +82,31 @@ export default function SubjectDetailPage() {
           .select('*')
           .eq('subject_id', id)
           .eq('user_id', user.id)
-          .order('created_at', { ascending: false }),
+          .order('updated_at', { ascending: false }),
         supabase
           .from('study_tasks')
           .select('*')
           .eq('subject_id', id)
           .eq('user_id', user.id)
-          .order('due_date', { ascending: true }),
+          .order('created_at', { ascending: false }),
         supabase
           .from('examinations')
           .select('*')
           .eq('subject_id', id)
           .eq('user_id', user.id)
-          .order('examination_date', { ascending: true }),
+          .order('exam_date', { ascending: true }),
         supabase
           .from('bar_questions')
-          .select('*')
+          .select('id, subject_id, question, year, exam_set, category, created_at')
           .eq('subject_id', id)
           .eq('user_id', user.id)
-          .order('updated_at', { ascending: false }),
+          .order('created_at', { ascending: false }),
+        supabase
+          .from('flashcards')
+          .select('id, subject_id, deck_name, category, front_text, back_text, confidence_level, review_count, last_reviewed_at, next_review_at, created_at, updated_at')
+          .eq('subject_id', id)
+          .eq('user_id', user.id)
+          .order('created_at', { ascending: false }),
         fetchSubjects(user.id),
       ]);
 
@@ -106,6 +115,7 @@ export default function SubjectDetailPage() {
       setTasks(taskData || []);
       setExams(examData || []);
       setBarQuestions(barQData || []);
+      setCodals((codalData as Flashcard[]) || []);
       setAllSubjects((subjectList as Subject[]) || []);
     } catch (err: any) {
       toast.error('Failed to load subject: ' + err.message);
@@ -226,7 +236,7 @@ export default function SubjectDetailPage() {
         </div>
 
         {/* Aggregate Stats */}
-        <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-4 mt-6 pt-6 border-t border-border/60">
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-4 mt-6 pt-6 border-t border-border/60">
           <div>
             <div className="text-2xl font-serif font-bold text-foreground">{digests.length}</div>
             <div className="text-xs text-muted-foreground font-mono">Case Digests</div>
@@ -249,12 +259,25 @@ export default function SubjectDetailPage() {
             <div className="text-2xl font-serif font-bold text-foreground">{barQuestions.length}</div>
             <div className="text-xs text-muted-foreground font-mono">Bar Questions</div>
           </div>
+          <button
+            type="button"
+            onClick={() => navigate(`/flashcards?subject=${subject.id}`)}
+            className="rounded-lg hover:bg-accent/10 transition-colors -m-1 p-1 group"
+            title={`Open codal provisions for ${subject.subject_name}`}
+            aria-label={`Open codal provisions for ${subject.subject_name}`}
+          >
+            <div className="text-2xl font-serif font-bold text-foreground group-hover:text-accent transition-colors inline-flex items-center gap-1.5 justify-center">
+              <Layers className="h-5 w-5 text-accent" />
+              {codals.length}
+            </div>
+            <div className="text-xs text-muted-foreground font-mono group-hover:text-accent transition-colors">Codal Provisions</div>
+          </button>
         </div>
       </div>
 
       {/* Content Tabs */}
       <Tabs defaultValue="digests" className="space-y-4">
-        <TabsList className="grid grid-cols-3 sm:grid-cols-5 w-full max-w-3xl h-auto">
+        <TabsList className="grid grid-cols-3 sm:grid-cols-6 w-full max-w-4xl h-auto">
           <TabsTrigger value="digests" className="text-xs whitespace-normal leading-tight">
             Digests ({digests.length})
           </TabsTrigger>
@@ -269,6 +292,9 @@ export default function SubjectDetailPage() {
           </TabsTrigger>
           <TabsTrigger value="bar_questions" className="text-xs whitespace-normal leading-tight">
             Bar Questions ({barQuestions.length})
+          </TabsTrigger>
+          <TabsTrigger value="codals" className="text-xs whitespace-normal leading-tight">
+            Codals ({codals.length})
           </TabsTrigger>
         </TabsList>
 
@@ -585,6 +611,60 @@ export default function SubjectDetailPage() {
                   onDelete={() => setDeletingBarQuestion(q)}
                   showSubject={false}
                 />
+              ))}
+            </div>
+          )}
+        </TabsContent>
+
+        {/* Tab 6: Codal Provisions */}
+        <TabsContent value="codals" className="space-y-4">
+          <div className="flex items-center justify-between gap-2">
+            <h2 className="text-lg font-serif font-semibold">Connected Codal Provisions</h2>
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => navigate(`/flashcards?subject=${subject.id}`)}
+              className="text-xs"
+            >
+              <Layers className="h-3.5 w-3.5 mr-1" />
+              Open in Codal Provisions
+            </Button>
+          </div>
+
+          {codals.length === 0 ? (
+            <Card className="p-8 text-center border-dashed">
+              <Layers className="h-8 w-8 text-muted-foreground mx-auto mb-2" />
+              <p className="text-sm font-medium">No codal provisions connected to this subject yet.</p>
+              <p className="text-xs text-muted-foreground mt-1 mb-4">
+                Link codal cards to this subject to access them here quickly.
+              </p>
+              <Button size="sm" onClick={() => navigate(`/flashcards?subject=${subject.id}`)}>
+                Open Codal Provisions
+              </Button>
+            </Card>
+          ) : (
+            <div className="space-y-3">
+              {codals.map((c) => (
+                <Card
+                  key={c.id}
+                  className="cursor-pointer hover:border-accent/40 transition-colors"
+                  onClick={() => navigate(`/flashcards?subject=${subject.id}`)}
+                >
+                  <CardHeader className="pb-2">
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="min-w-0">
+                        <CardDescription className="text-xs font-mono">{c.deck_name}</CardDescription>
+                        <CardTitle className="font-serif text-base mt-1 line-clamp-2">
+                          {(c.front_text || '').split('\n')[0]}
+                        </CardTitle>
+                      </div>
+                      <div className="flex items-center gap-2 shrink-0">
+                        {c.category && <Badge variant="outline" className="text-[11px]">{c.category}</Badge>}
+                        <ChevronRight className="h-4 w-4 text-muted-foreground" />
+                      </div>
+                    </div>
+                  </CardHeader>
+                </Card>
               ))}
             </div>
           )}
