@@ -14,6 +14,7 @@ import {
   Trash2,
 } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { toast } from 'sonner';
 import { EmptyState } from '@/components/common/EmptyState';
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from '@/components/ui/alert-dialog';
@@ -82,6 +83,7 @@ const SEED_CODAL_CARDS = [
 
 export default function FlashcardsPage() {
   const { user } = useAuth();
+  const [searchParams, setSearchParams] = useSearchParams();
 
   const [cards, setCards] = useState<Flashcard[]>([]);
   const [subjects, setSubjects] = useState<Subject[]>([]);
@@ -89,7 +91,7 @@ export default function FlashcardsPage() {
   const [legalFields, setLegalFields] = useState<string[]>(() => loadLegalFields(null));
 
   // Filters
-  const [selectedSubject, setSelectedSubject] = useState('all');
+  const [selectedSubject, setSelectedSubject] = useState(() => searchParams.get('subject') || 'all');
   const [selectedCategory, setSelectedCategory] = useState('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [sortOrder, setSortOrder] = useState<'asc' | 'desc'>('asc');
@@ -175,6 +177,16 @@ export default function FlashcardsPage() {
   useEffect(() => {
     fetchCards();
   }, [user]);
+
+  useEffect(() => {
+    const subjectParam = searchParams.get('subject');
+    if (subjectParam) {
+      setSelectedSubject(subjectParam);
+      setPracticeMode(false);
+      setCurrentCardIndex(0);
+      setIsRevealed(false);
+    }
+  }, [searchParams]);
 
   useEffect(() => {
     const key = legalFieldsStorageKey(user?.id);
@@ -628,7 +640,15 @@ export default function FlashcardsPage() {
             </SelectContent>
           </Select>
 
-          <Select value={selectedSubject} onValueChange={setSelectedSubject}>
+          <Select
+            value={selectedSubject}
+            onValueChange={(v) => {
+              setSelectedSubject(v);
+              const next = new URLSearchParams(searchParams);
+              if (v === 'all') next.delete('subject'); else next.set('subject', v);
+              setSearchParams(next, { replace: true });
+            }}
+          >
             <SelectTrigger className="w-full sm:w-56">
               <SelectValue placeholder="All Subjects" />
             </SelectTrigger>
@@ -660,7 +680,14 @@ export default function FlashcardsPage() {
             <Button
               variant="ghost"
               size="sm"
-              onClick={() => { setSearchQuery(''); setSelectedCategory('all'); setSelectedSubject('all'); }}
+              onClick={() => {
+                setSearchQuery('');
+                setSelectedCategory('all');
+                setSelectedSubject('all');
+                const next = new URLSearchParams(searchParams);
+                next.delete('subject');
+                setSearchParams(next, { replace: true });
+              }}
               className="h-6 text-xs text-accent"
             >
               Clear

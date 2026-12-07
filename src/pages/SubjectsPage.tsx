@@ -1,4 +1,4 @@
-import { ArrowRight, CalendarDays, Clock, Edit2, FileText, HelpCircle, Plus, Scale, Search, Trash2, UserCheck, X } from 'lucide-react';
+import { ArrowRight, CalendarDays, Clock, Edit2, FileText, HelpCircle, Layers, Plus, Scale, Search, Trash2, UserCheck, X } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { toast } from 'sonner';
@@ -32,7 +32,7 @@ export default function SubjectsPage() {
   const navigate = useNavigate();
 
   const [subjects, setSubjects] = useState<Subject[]>([]);
-  const [countsMap, setCountsMap] = useState<Record<string, { digests: number; notes: number; tasks: number; barQuestions: number }>>({});
+  const [countsMap, setCountsMap] = useState<Record<string, { digests: number; notes: number; tasks: number; barQuestions: number; codals: number }>>({});
   const [loading, setLoading] = useState(true);
   const [searchQuery, setSearchQuery] = useState('');
 const [filterSemester, setFilterSemester] = useState('all');
@@ -82,16 +82,18 @@ const [schoolYearFilterInitialized, setSchoolYearFilterInitialized] = useState(f
           { data: noteCounts },
           { data: taskCounts },
           { data: barCounts },
+          { data: codalCounts },
         ] = await Promise.all([
           supabase.from('case_digests').select('id, subject_id').in('subject_id', subjectIds),
           supabase.from('study_notes').select('id, subject_id').in('subject_id', subjectIds),
           supabase.from('study_tasks').select('id, subject_id').in('subject_id', subjectIds),
           supabase.from('bar_questions').select('id, subject_id').in('subject_id', subjectIds),
+          supabase.from('flashcards').select('id, subject_id').in('subject_id', subjectIds),
         ]);
 
-        const map: Record<string, { digests: number; notes: number; tasks: number; barQuestions: number }> = {};
+        const map: Record<string, { digests: number; notes: number; tasks: number; barQuestions: number; codals: number }> = {};
         subjectIds.forEach((id: string) => {
-          map[id] = { digests: 0, notes: 0, tasks: 0, barQuestions: 0 };
+          map[id] = { digests: 0, notes: 0, tasks: 0, barQuestions: 0, codals: 0 };
         });
 
         digestCounts?.forEach((d: { subject_id?: string | null }) => {
@@ -105,6 +107,9 @@ const [schoolYearFilterInitialized, setSchoolYearFilterInitialized] = useState(f
         });
         barCounts?.forEach((b: { subject_id?: string | null }) => {
           if (b.subject_id && map[b.subject_id]) map[b.subject_id].barQuestions++;
+        });
+        codalCounts?.forEach((c: { subject_id?: string | null }) => {
+          if (c.subject_id && map[c.subject_id]) map[c.subject_id].codals++;
         });
 
         setCountsMap(map);
@@ -354,7 +359,7 @@ const [schoolYearFilterInitialized, setSchoolYearFilterInitialized] = useState(f
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
           {filteredSubjects.map((subject) => {
-            const counts = countsMap[subject.id] || { digests: 0, notes: 0, tasks: 0, barQuestions: 0 };
+            const counts = countsMap[subject.id] || { digests: 0, notes: 0, tasks: 0, barQuestions: 0, codals: 0 };
             return (
               <Card
                 key={subject.id}
@@ -439,7 +444,7 @@ const [schoolYearFilterInitialized, setSchoolYearFilterInitialized] = useState(f
 
                 {/* Footer with counts and direct link */}
                 <CardFooter className="border-t border-border/60 pt-3 pb-3 flex items-center justify-between text-xs bg-muted/20">
-                  <div className="flex items-center gap-3">
+                  <div className="flex flex-wrap items-center gap-3">
                     <span className="flex items-center gap-1 font-medium text-foreground">
                       <Scale className="h-3.5 w-3.5 text-accent" />
                       {counts.digests} {counts.digests === 1 ? 'Digest' : 'Digests'}
@@ -452,6 +457,17 @@ const [schoolYearFilterInitialized, setSchoolYearFilterInitialized] = useState(f
                       <HelpCircle className="h-3.5 w-3.5" />
                       {counts.barQuestions}
                     </span>
+                    <button
+                      type="button"
+                      className={`inline-flex items-center gap-1 rounded-sm px-1 -mx-1 transition-colors ${counts.codals > 0 ? 'text-accent hover:bg-accent/10 hover:text-accent' : 'text-muted-foreground hover:bg-muted hover:text-foreground'}`}
+                      onClick={(e) => { e.stopPropagation(); navigate(`/flashcards?subject=${subject.id}`); }}
+                      title={counts.codals > 0 ? `View ${counts.codals} codal provision${counts.codals === 1 ? '' : 's'} for ${subject.subject_name}` : `Open Codal Provisions for ${subject.subject_name}`}
+                      aria-label={`Open codal provisions for ${subject.subject_name}`}
+                    >
+                      <Layers className="h-3.5 w-3.5" />
+                      <span className="font-medium">{counts.codals}</span>
+                      <span>{counts.codals === 1 ? 'Codal' : 'Codals'}</span>
+                    </button>
                   </div>
 
                   <Button
