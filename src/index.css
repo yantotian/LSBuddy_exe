@@ -313,6 +313,44 @@
   font-family: inherit;
 }
 
+.rich-text-editor .ql-editor table,
+.digest-rich-content.ql-editor table,
+.study-note-content.ql-editor table {
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: fixed;
+  margin: 0.5rem 0;
+}
+
+.rich-text-editor .ql-editor td,
+.rich-text-editor .ql-editor th,
+.digest-rich-content.ql-editor td,
+.digest-rich-content.ql-editor th,
+.study-note-content.ql-editor td,
+.study-note-content.ql-editor th {
+  border: 1px solid hsl(var(--border));
+  padding: 0.375rem 0.5rem;
+  vertical-align: top;
+  word-wrap: break-word;
+}
+
+.rich-text-editor .ql-editor th,
+.digest-rich-content.ql-editor th,
+.study-note-content.ql-editor th {
+  background: hsl(var(--muted) / 0.4);
+  font-weight: 600;
+  text-align: left;
+}
+
+.digest-rich-content.ql-editor td,
+.digest-rich-content.ql-editor th {
+  border-color: rgba(0, 0, 0, 0.35);
+}
+
+.rich-text-editor .ql-editor table {
+  font-size: 0.875rem;
+}
+
 /* Dedicated Philippine Academic Case Digest Print Rules */
 @page {
   margin: 0.5in;

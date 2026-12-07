@@ -16,10 +16,10 @@ import {
   Trash2,
 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
-import ReactQuill from 'react-quill-new';
 import { useSearchParams } from 'react-router-dom';
 import { toast } from 'sonner';
 import { EmptyState } from '@/components/common/EmptyState';
+import { RichTextEditor } from '@/components/common/RichTextEditor';
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from '@/components/ui/alert-dialog';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -973,15 +973,12 @@ export default function StudyNotesPage() {
 
             <div className="space-y-2">
               <Label htmlFor="noteContent">Note Content *</Label>
-              <div className="[&_.ql-container]:h-64 [&_.ql-container]:overflow-hidden [&_.ql-editor]:overflow-y-auto">
-                <ReactQuill
-                  theme="snow"
-                  defaultValue={content}
-                  onChange={(_, __, ___, editor) => setContent(editor.getHTML())}
-                  placeholder="Detailed explanations, articles, numbered requisites..."
-                  className="leading-relaxed"
-                />
-              </div>
+              <RichTextEditor
+                value={content}
+                onChange={setContent}
+                placeholder="Detailed explanations, articles, numbered requisites..."
+                editorClassName="[&_.ql-editor]:min-h-[16rem]"
+              />
             </div>
 
             {/* Tags */}
