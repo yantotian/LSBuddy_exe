@@ -7,8 +7,8 @@ const PAGE_FORMATS: Record<'A4' | 'Letter' | 'Legal', [number, number]> = {
   Legal: [215.9, 355.6],
 };
 
-const PAGE_MARGIN_X_MM = 12.7; // 0.5 in
-const PAGE_MARGIN_Y_MM = 12.7; // 0.5 in
+const PAGE_MARGIN_X_MM = 25.4; // 1 in
+const PAGE_MARGIN_Y_MM = 25.4; // 1 in
 const BREAK_SEARCH_MM = 24;
 const PRINT_DPI = 96;
 const HEADER_FONT_SIZE = 8;
@@ -380,10 +380,10 @@ export async function exportDigestToPDF(
   const author = pdfSafeText(meta.author?.trim() || 'LexStudious PH');
   const footerLabel = pdfSafeText(meta.footerLabel?.trim() || 'LexStudious PH');
   const totalPages = slices.length;
-  const headerTextY = PAGE_MARGIN_Y_MM - 6.5;
-  const headerLineY = PAGE_MARGIN_Y_MM - 3.5;
-  const footerLineY = pageHeight - PAGE_MARGIN_Y_MM + 3.5;
-  const footerTextY = pageHeight - PAGE_MARGIN_Y_MM + 6.5;
+  const headerTextY = PAGE_MARGIN_Y_MM - 9;
+  const headerLineY = PAGE_MARGIN_Y_MM - 5;
+  const footerLineY = pageHeight - PAGE_MARGIN_Y_MM + 5;
+  const footerTextY = pageHeight - PAGE_MARGIN_Y_MM + 9;
 
   pdf.setProperties({
     title: documentTitle,
@@ -699,8 +699,8 @@ export async function exportCaseDigestToPDF(
 ): Promise<void> {
   const [pageWidth, pageHeight] = PAGE_FORMATS[paperSize] || PAGE_FORMATS.A4;
   const marginX = PAGE_MARGIN_X_MM;
-  const marginTop = PAGE_MARGIN_Y_MM + 6;
-  const marginBottom = PAGE_MARGIN_Y_MM + 8;
+  const marginTop = PAGE_MARGIN_Y_MM + 8;
+  const marginBottom = PAGE_MARGIN_Y_MM + 10;
   const contentWidth = pageWidth - marginX * 2;
   const lineHeight = 1.45;
   const bodyFontSize = Math.max(10, Math.min(13, parseFloat(profile?.preferred_font_size || '11') || 11));
@@ -727,16 +727,16 @@ export async function exportCaseDigestToPDF(
     pdf.setTextColor(90);
     if (pageNumber > 1) {
       const title = truncateText(pdf, (digest.case_title?.trim() || 'Case Digest').toUpperCase(), contentWidth - 55);
-      if (title) pdf.text(title, marginX, PAGE_MARGIN_Y_MM - 2.5);
+      if (title) pdf.text(title, marginX, PAGE_MARGIN_Y_MM - 9);
       const grNumber = pdfSafeText(digest.gr_number?.trim() || '');
-      if (grNumber) pdf.text(grNumber, pageWidth - marginX, PAGE_MARGIN_Y_MM - 2.5, { align: 'right' });
-      pdf.setDrawColor(170); pdf.setLineWidth(0.2); pdf.line(marginX, PAGE_MARGIN_Y_MM, pageWidth - marginX, PAGE_MARGIN_Y_MM);
+      if (grNumber) pdf.text(grNumber, pageWidth - marginX, PAGE_MARGIN_Y_MM - 9, { align: 'right' });
+      pdf.setDrawColor(170); pdf.setLineWidth(0.2); pdf.line(marginX, PAGE_MARGIN_Y_MM - 5, pageWidth - marginX, PAGE_MARGIN_Y_MM - 5);
     }
-    pdf.setDrawColor(170); pdf.setLineWidth(0.2); pdf.line(marginX, pageHeight - PAGE_MARGIN_Y_MM + 1.5, pageWidth - marginX, pageHeight - PAGE_MARGIN_Y_MM + 1.5);
+    pdf.setDrawColor(170); pdf.setLineWidth(0.2); pdf.line(marginX, pageHeight - PAGE_MARGIN_Y_MM + 5, pageWidth - marginX, pageHeight - PAGE_MARGIN_Y_MM + 5);
     pdf.setFontSize(FOOTER_FONT_SIZE);
     pdf.setTextColor(90);
-    pdf.text('LexStudious PH  |  Case Digest', marginX, pageHeight - PAGE_MARGIN_Y_MM + 5.5);
-    pdf.text(`Page ${pageNumber} of ${total}`, pageWidth - marginX, pageHeight - PAGE_MARGIN_Y_MM + 5.5, { align: 'right' });
+    pdf.text('LexStudious PH  |  Case Digest', marginX, pageHeight - PAGE_MARGIN_Y_MM + 9);
+    pdf.text(`Page ${pageNumber} of ${total}`, pageWidth - marginX, pageHeight - PAGE_MARGIN_Y_MM + 9, { align: 'right' });
     pdf.setTextColor(0);
   };
 
