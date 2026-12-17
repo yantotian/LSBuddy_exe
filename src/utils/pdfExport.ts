@@ -691,6 +691,91 @@ function formatDate(value?: string | null): string {
   return d.toLocaleDateString(undefined, { month: 'long', day: 'numeric', year: 'numeric' });
 }
 
+function stripHtml(value?: string | null): string {
+  return decodeHtmlEntities(String(value ?? '').replace(/<[^>]*>/g, ' ')).replace(/\s+/g, ' ').trim();
+}
+
+function estimateDigestTextLength(digest: CaseDigestPdfData): number {
+  const parts: string[] = [
+    digest.case_title,
+    digest.gr_number,
+    digest.petitioner,
+    digest.respondent,
+    digest.ponente,
+    digest.facts,
+    digest.procedural_history,
+    digest.arguments_contentions,
+    digest.ratio_decidendi,
+    digest.doctrine,
+    digest.application_analysis,
+    digest.disposition,
+    digest.personal_notes,
+  ].map((v) => stripHtml(v));
+
+  for (const issue of digest.issues || []) {
+    parts.push(stripHtml(issue.issue_text));
+    parts.push(stripHtml(issue.ruling_text));
+  }
+  for (const auth of digest.authorities || []) {
+    parts.push(stripHtml(auth.authority_title));
+    parts.push(stripHtml(auth.citation));
+    parts.push(stripHtml(auth.relevant_provision));
+    parts.push(stripHtml(auth.notes));
+  }
+  return parts.join(' ').length;
+}
+
+function getAutoTextLayout(digest: CaseDigestPdfData, profile?: DigestPdfProfile | null) {
+  const totalChars = estimateDigestTextLength(digest);
+  const issueCount = (digest.issues || []).length;
+  const authorityCount = (digest.authorities || []).length;
+  const density = totalChars + issueCount * 350 + authorityCount * 180;
+  const hasExplicitSize = !!profile?.preferred_font_size?.trim();
+  const baseSize = Math.max(10, Math.min(13, parseFloat(profile?.preferred_font_size || '11') || 11));
+
+  let bodyFontSize = baseSize;
+  let lineHeight = 1.45;
+  let titleFontSize = 16;
+  let sectionGap = 2.5;
+  let metaFontSize = 9.5;
+  let infoFontSize = 9;
+  let sectionTitleSize = 10.5;
+
+  if (density > 24000) {
+    bodyFontSize = hasExplicitSize ? Math.max(9.5, baseSize - 0.75) : 9.75;
+    lineHeight = 1.32;
+    sectionGap = 1.8;
+    metaFontSize = 8.75;
+    infoFontSize = 8.5;
+    sectionTitleSize = 10;
+  } else if (density > 15000) {
+    bodyFontSize = hasExplicitSize ? Math.max(10, baseSize - 0.5) : 10.25;
+    lineHeight = 1.38;
+    sectionGap = 2.1;
+    metaFontSize = 9;
+    infoFontSize = 8.75;
+    sectionTitleSize = 10.25;
+  } else if (density < 2500) {
+    bodyFontSize = hasExplicitSize ? Math.min(12.5, baseSize + 0.5) : 11.5;
+    lineHeight = 1.55;
+    sectionGap = 3;
+    metaFontSize = 10;
+    infoFontSize = 9.25;
+    sectionTitleSize = 11;
+  }
+
+  const titleLen = (digest.case_title || '').trim().length;
+  if (titleLen > 140) titleFontSize = 12.5;
+  else if (titleLen > 100) titleFontSize = 13.5;
+  else if (titleLen > 70) titleFontSize = 14.5;
+  else if (titleLen > 45) titleFontSize = 15.5;
+
+  if (bodyFontSize <= 10 && titleFontSize > 14) titleFontSize -= 0.5;
+  if (density > 18000) metaFontSize = Math.min(metaFontSize, 9);
+
+  return { bodyFontSize, lineHeight, titleFontSize, sectionGap, metaFontSize, infoFontSize, sectionTitleSize, totalChars: density };
+}
+
 export async function exportCaseDigestToPDF(
   digest: CaseDigestPdfData,
   fileName: string,
@@ -702,9 +787,9 @@ export async function exportCaseDigestToPDF(
   const marginTop = PAGE_MARGIN_Y_MM + 8;
   const marginBottom = PAGE_MARGIN_Y_MM + 10;
   const contentWidth = pageWidth - marginX * 2;
-  const lineHeight = 1.45;
-  const bodyFontSize = Math.max(10, Math.min(13, parseFloat(profile?.preferred_font_size || '11') || 11));
-  // body line height reference: (bodyFontSize * 0.3528) * lineHeight
+  const layout = getAutoTextLayout(digest, profile);
+  const lineHeight = layout.lineHeight;
+  const bodyFontSize = layout.bodyFontSize;
   const font = (profile?.preferred_font || '').toLowerCase().includes('arial') ? 'helvetica'
     : (profile?.preferred_font || '').toLowerCase().includes('times') ? 'times'
     : (profile?.preferred_font || '').toLowerCase().includes('garamond') ? 'times'
@@ -796,7 +881,7 @@ export async function exportCaseDigestToPDF(
     const hide = !!profile?.hide_empty_sections;
     if (hide && !hasRichContent(content)) return;
     ensureSpace(16);
-    pdf.setFont(font, 'bold'); pdf.setFontSize(10.5); pdf.setTextColor(0);
+    pdf.setFont(font, 'bold'); pdf.setFontSize(layout.sectionTitleSize); pdf.setTextColor(0);
     pdf.text(pdfSafeText(title).toUpperCase(), marginX, y);
     y += 1.8;
     pdf.setDrawColor(60); pdf.setLineWidth(0.25); pdf.line(marginX, y, pageWidth - marginX, y);
@@ -811,7 +896,7 @@ export async function exportCaseDigestToPDF(
       else if (b.type === 'numbered') writeLines(`${b.index}. ${b.text}`, { indent: 5, align: 'justify', extraGap: 0.8 });
       else writeLines(b.text, { align: 'justify', extraGap: 1.4 });
     }
-    y += 2.5;
+    y += layout.sectionGap;
   };
 
   // Masthead
@@ -820,11 +905,12 @@ export async function exportCaseDigestToPDF(
   y += 3;
   pdf.setDrawColor(0); pdf.setLineWidth(0.3); pdf.line(marginX, y, pageWidth - marginX, y);
   y += 8;
-  pdf.setFont(font, 'bold'); pdf.setFontSize(16); pdf.setTextColor(0);
+  pdf.setFont(font, 'bold'); pdf.setFontSize(layout.titleFontSize); pdf.setTextColor(0);
   const titleLines = pdf.splitTextToSize(pdfSafeText((digest.case_title || 'Untitled Case').trim().toUpperCase()), contentWidth - 10);
-  for (const tl of titleLines) { pdf.text(tl, pageWidth / 2, y, { align: 'center' }); y += 6.5; }
+  const titleLineH = layout.titleFontSize * 0.42;
+  for (const tl of titleLines) { pdf.text(tl, pageWidth / 2, y, { align: 'center' }); y += titleLineH; }
   y += 2;
-  pdf.setFont(font, 'normal'); pdf.setFontSize(9.5); pdf.setTextColor(30);
+  pdf.setFont(font, 'normal'); pdf.setFontSize(layout.metaFontSize); pdf.setTextColor(30);
   const grLine = digest.gr_number?.trim() ? pdfSafeText(digest.gr_number.trim()) : '';
   if (grLine) { pdf.text(grLine, pageWidth / 2, y, { align: 'center' }); y += 4.5; }
   const metaParts = [
@@ -850,15 +936,15 @@ export async function exportCaseDigestToPDF(
   if (digest.ponente?.trim()) infoRows.push(['Ponente', digest.ponente.trim()]);
   if (infoRows.length) {
     const labelW = 42;
-    const rowH = 5.2;
+    const rowH = Math.max(4.8, layout.infoFontSize * 0.58);
     const boxH = infoRows.length * rowH + 4;
     ensureSpace(boxH + 4);
     pdf.setDrawColor(180); pdf.setFillColor(250, 250, 250);
     pdf.rect(marginX, y - 3, contentWidth, boxH, 'FD');
     for (const [label, value] of infoRows) {
-      pdf.setFont(font, 'bold'); pdf.setFontSize(9); pdf.setTextColor(30);
+      pdf.setFont(font, 'bold'); pdf.setFontSize(layout.infoFontSize); pdf.setTextColor(30);
       pdf.text(pdfSafeText(label + ':'), marginX + 2, y);
-      pdf.setFont(font, 'normal'); pdf.setFontSize(9); pdf.setTextColor(0);
+      pdf.setFont(font, 'normal'); pdf.setFontSize(layout.infoFontSize); pdf.setTextColor(0);
       const valLines = pdf.splitTextToSize(pdfSafeText(value), contentWidth - labelW - 6);
       pdf.text(valLines[0] || '', marginX + labelW, y);
       y += rowH;
