@@ -465,7 +465,7 @@ export default function CaseDigestEditorPage() {
       const fileName = sanitizeFileName(caseTitle, grNumber, 'Case_Digest');
       const paperSize = (profile?.preferred_paper_size as 'A4' | 'Letter' | 'Legal') || 'A4';
       await exportDigestToPDF(
-        'digest-preview',
+        'digest-printable-document',
         fileName,
         paperSize,
         { title: caseTitle, grNumber, subject: 'Case Digest', footerLabel: 'LexStudious PH | Case Digest', notFoundMessage: 'Digest preview element not found for PDF export', emptyMessage: 'The digest document is empty' }

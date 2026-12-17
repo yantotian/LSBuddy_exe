@@ -261,7 +261,10 @@ export async function exportDigestToPDF(
   paperSize: 'A4' | 'Letter' | 'Legal' = 'A4',
   meta: PdfMeta = {}
 ): Promise<void> {
-  const element = document.getElementById(elementId);
+  const element =
+    document.getElementById(elementId) ||
+    document.getElementById('digest-printable-document') ||
+    document.getElementById('digest-preview');
   if (!element) {
     throw new Error(meta.notFoundMessage || 'Document preview element not found for PDF export');
   }
