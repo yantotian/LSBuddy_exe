@@ -1,6 +1,8 @@
 /* Text-based PDF export using pdfmake (no screenshots/canvas). */
-import pdfMake from 'pdfmake/build/pdfmake';
-import type { TDocumentDefinitions, Content, ContentText, ContentTable, StyleDictionary, TableCell } from 'pdfmake/interfaces';
+import * as pdfMakeModule from 'pdfmake/build/pdfmake';
+import type { TDocumentDefinitions, Content, ContentText, ContentTable, TableCell } from 'pdfmake/interfaces';
+
+const pdfMake: any = (pdfMakeModule as any).default || (pdfMakeModule as any);
 
 const PAGE_SIZES: Record<'A4' | 'Letter' | 'Legal', 'A4' | 'LETTER' | 'LEGAL'> = {
   A4: 'A4',
@@ -408,7 +410,25 @@ export async function exportDigestToPDF(
     content,
   };
 
-  pdfMake.createPdf(doc).download(fileName);
+  const pdf = pdfMake.createPdf(doc as any);
+  await new Promise<void>((resolve, reject) => {
+    try {
+      pdf.getBlob((blob: Blob) => {
+        try {
+          const url = URL.createObjectURL(blob);
+          const a = document.createElement('a');
+          a.href = url;
+          a.download = fileName;
+          a.style.display = 'none';
+          document.body.appendChild(a);
+          a.click();
+          a.remove();
+          setTimeout(() => URL.revokeObjectURL(url), 1000);
+          resolve();
+        } catch (e) { reject(e); }
+      });
+    } catch (e) { reject(e); }
+  });
 }
 
 
@@ -678,5 +698,23 @@ export async function exportCaseDigestToPDF(
     content,
   };
 
-  pdfMake.createPdf(doc).download(fileName);
+  const pdf = pdfMake.createPdf(doc as any);
+  await new Promise<void>((resolve, reject) => {
+    try {
+      pdf.getBlob((blob: Blob) => {
+        try {
+          const url = URL.createObjectURL(blob);
+          const a = document.createElement('a');
+          a.href = url;
+          a.download = fileName;
+          a.style.display = 'none';
+          document.body.appendChild(a);
+          a.click();
+          a.remove();
+          setTimeout(() => URL.revokeObjectURL(url), 1000);
+          resolve();
+        } catch (e) { reject(e); }
+      });
+    } catch (e) { reject(e); }
+  });
 }
