@@ -1032,7 +1032,9 @@ export default function CaseDigestEditorPage() {
           {(templateType === 'standard' || templateType === 'law_student') && (
             <Card className="border-border">
               <CardHeader className="pb-3">
-                <CardTitle className="text-base font-serif">C. Procedural History</CardTitle>
+                <CardTitle className="text-base font-serif">
+                  {templateType === 'law_student' ? 'III. Procedural History' : 'C. Procedural History'}
+                </CardTitle>
               </CardHeader>
               <CardContent className="space-y-2">
                 <RichTextEditor
@@ -1052,7 +1054,7 @@ export default function CaseDigestEditorPage() {
           {templateType === 'law_student' && (
             <Card className="border-border">
               <CardHeader className="pb-3">
-                <CardTitle className="text-base font-serif">III. Arguments / Contentions of the Parties</CardTitle>
+                <CardTitle className="text-base font-serif">IV. Arguments / Contentions of the Parties</CardTitle>
               </CardHeader>
               <CardContent className="space-y-2">
                 <RichTextEditor

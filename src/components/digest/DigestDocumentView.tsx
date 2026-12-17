@@ -174,10 +174,11 @@ export const DigestDocumentView: React.FC<DigestDocumentViewProps> = ({
               .join('<br />')}</p>`
           )}
           {renderSection('II. Facts of the Case', digest.facts)}
-          {renderSection('III. Arguments / Contentions of the Parties', argumentsContentions)}
+          {renderSection('III. Procedural History', digest.procedural_history)}
+          {renderSection('IV. Arguments / Contentions of the Parties', argumentsContentions)}
           {(!hideEmpty || resolvedIssues.length > 0) && (
             <div className="mb-6">
-              <h3 className="font-serif font-bold text-base uppercase tracking-wider text-black border-b border-black/40 pb-1 mb-3">IV. Issues</h3>
+              <h3 className="font-serif font-bold text-base uppercase tracking-wider text-black border-b border-black/40 pb-1 mb-3">V. Issues</h3>
               {resolvedIssues.length > 0 ? (
                 <div className="space-y-2">
                   {resolvedIssues.map((issue: any, index: number) => (
@@ -192,7 +193,7 @@ export const DigestDocumentView: React.FC<DigestDocumentViewProps> = ({
           )}
           {(!hideEmpty || resolvedIssues.some((i: any) => hasContent(i.ruling_text))) && (
             <div className="mb-6">
-              <h3 className="font-serif font-bold text-base uppercase tracking-wider text-black border-b border-black/40 pb-1 mb-3">V. Ruling</h3>
+              <h3 className="font-serif font-bold text-base uppercase tracking-wider text-black border-b border-black/40 pb-1 mb-3">VI. Ruling</h3>
               {resolvedIssues.length > 0 ? (
                 <div className="space-y-3">
                   {resolvedIssues.map((issue: any, index: number) => (
@@ -205,7 +206,7 @@ export const DigestDocumentView: React.FC<DigestDocumentViewProps> = ({
               ) : <p className="text-gray-400 italic text-xs">[No ruling specified]</p>}
             </div>
           )}
-          {renderSection('VI. Ratio Decidendi / Legal Doctrines', digest.ratio_decidendi)}
+          {renderSection('VII. Ratio Decidendi / Legal Doctrines', digest.ratio_decidendi)}
           {hasContent(digest.disposition) && renderSection('Disposition / Fallo', digest.disposition)}
         </>
       ) : (
