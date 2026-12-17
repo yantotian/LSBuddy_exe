@@ -1,16 +1,13 @@
-/* Text-based PDF export (no screenshots/canvas). */
-import jsPDF from 'jspdf';
+/* Text-based PDF export using pdfmake (no screenshots/canvas). */
+import pdfMake from 'pdfmake/build/pdfmake';
+import type { TDocumentDefinitions, Content, ContentText, ContentTable, StyleDictionary, TableCell } from 'pdfmake/interfaces';
 
-const PAGE_FORMATS: Record<'A4' | 'Letter' | 'Legal', [number, number]> = {
-  A4: [210, 297],
-  Letter: [215.9, 279.4],
-  Legal: [215.9, 355.6],
+const PAGE_SIZES: Record<'A4' | 'Letter' | 'Legal', 'A4' | 'LETTER' | 'LEGAL'> = {
+  A4: 'A4',
+  Letter: 'LETTER',
+  Legal: 'LEGAL',
 };
-
-const PAGE_MARGIN_X_MM = 25.4;
-const PAGE_MARGIN_Y_MM = 25.4;
-const HEADER_FONT_SIZE = 8;
-const FOOTER_FONT_SIZE = 8;
+const PAGE_MARGINS: [number, number, number, number] = [72, 72, 72, 72]; // 1in in points
 
 interface PdfMeta {
   title?: string;
@@ -22,30 +19,26 @@ interface PdfMeta {
   emptyMessage?: string;
 }
 
-type InlineStyle = { bold?: boolean; italic?: boolean; underline?: boolean };
+type InlineStyle = { bold?: boolean; italic?: boolean; underline?: boolean; decoration?: 'lineThrough' };
 type InlineRun = InlineStyle & { text: string; link?: string };
 type Block =
   | { type: 'heading'; level: 1 | 2 | 3; runs: InlineRun[]; align?: 'left' | 'center' | 'right' | 'justify' }
   | { type: 'paragraph'; runs: InlineRun[]; align?: 'left' | 'center' | 'right' | 'justify'; indent?: number }
   | { type: 'list-item'; runs: InlineRun[]; ordered: boolean; index: number; level: number }
   | { type: 'blockquote'; runs: InlineRun[] }
-  | { type: 'table'; rows: TableCell[][] }
+  | { type: 'table'; rows: TableCellDef[][] }
   | { type: 'hr' }
   | { type: 'spacer'; size?: number };
-type TableCell = { runs: InlineRun[]; header?: boolean };
+type TableCellDef = { runs: InlineRun[]; header?: boolean };
 
-type FontKey = 'normal' | 'bold' | 'italic' | 'bolditalic';
-const FONT_NAME = 'NotoSans';
-const FONT_FILES: Record<FontKey, string> = {
+const FONT_FILES = {
   normal: 'NotoSans-Regular.ttf',
   bold: 'NotoSans-Bold.ttf',
-  italic: 'NotoSans-Italic.ttf',
-  bolditalic: 'NotoSans-BoldItalic.ttf',
-};
+  italics: 'NotoSans-Italic.ttf',
+  bolditalics: 'NotoSans-BoldItalic.ttf',
+} as const;
 
-let fontLoadPromise: Promise<void> | null = null;
-let fontsLoaded = false;
-const fontCache: Partial<Record<FontKey, string>> = {};
+let fontsReady: Promise<void> | null = null;
 
 function arrayBufferToBase64(buffer: ArrayBuffer): string {
   const bytes = new Uint8Array(buffer);
@@ -55,39 +48,37 @@ function arrayBufferToBase64(buffer: ArrayBuffer): string {
   return btoa(binary);
 }
 
-async function ensureFonts(pdf: jsPDF): Promise<boolean> {
-  if (!fontLoadPromise) {
-    fontLoadPromise = (async () => {
-      const entries = Object.entries(FONT_FILES) as [FontKey, string][];
-      await Promise.all(entries.map(async ([key, file]) => {
+async function ensureFonts(): Promise<void> {
+  if (!fontsReady) {
+    fontsReady = (async () => {
+      const vfs: Record<string, string> = (pdfMake as any).vfs || {};
+      await Promise.all((Object.entries(FONT_FILES) as [string, string][]).map(async ([, file]) => {
+        if (vfs[file]) return;
         try {
           const url = `${(import.meta as any).env?.BASE_URL || '/'}fonts/${file}`;
           const res = await fetch(url);
           if (!res.ok) return;
-          fontCache[key] = arrayBufferToBase64(await res.arrayBuffer());
-        } catch { /* fallback */ }
+          vfs[file] = arrayBufferToBase64(await res.arrayBuffer());
+        } catch { /* use default Roboto fallback if unavailable */ }
       }));
-      fontsLoaded = !!(fontCache.normal && fontCache.bold && fontCache.italic && fontCache.bolditalic);
+      (pdfMake as any).vfs = vfs;
+      (pdfMake as any).fonts = {
+        ...(pdfMake as any).fonts,
+        NotoSans: {
+          normal: FONT_FILES.normal,
+          bold: FONT_FILES.bold,
+          italics: FONT_FILES.italics,
+          bolditalics: FONT_FILES.bolditalics,
+        },
+      };
     })();
   }
-  await fontLoadPromise;
-  let ok = true;
-  (Object.keys(FONT_FILES) as FontKey[]).forEach((key) => {
-    const b64 = fontCache[key];
-    if (!b64) { ok = false; return; }
-    const file = FONT_FILES[key];
-    const style = key === 'normal' ? 'normal' : key;
-    try {
-      pdf.addFileToVFS(file, b64);
-      pdf.addFont(file, FONT_NAME, style, 'Identity-H');
-    } catch { ok = false; }
-  });
-  return ok && fontsLoaded;
+  await fontsReady;
 }
 
-function setFont(pdf: jsPDF, style: FontKey, useUnicode: boolean) {
-  if (useUnicode) pdf.setFont(FONT_NAME, style === 'normal' ? 'normal' : style);
-  else pdf.setFont('helvetica', style === 'normal' ? 'normal' : style);
+function hasUnicodeFont(): boolean {
+  const vfs = (pdfMake as any).vfs || {};
+  return !!(vfs[FONT_FILES.normal] && vfs[FONT_FILES.bold]);
 }
 
 function decodeEntities(text: string): string {
@@ -99,10 +90,7 @@ function decodeEntities(text: string): string {
 }
 
 function normalizeText(s: string): string {
-  return (s || '')
-    .replace(/\u00a0/g, ' ')
-    .replace(/[\u200b-\u200f\u202a-\u202e\u2060\ufeff]/g, '')
-    .replace(/\r\n?/g, '\n');
+  return (s || '').replace(/\u00a0/g, ' ').replace(/[\u200b-\u200f\u202a-\u202e\u2060\ufeff]/g, '').replace(/\r\n?/g, '\n');
 }
 
 function cleanRuns(runs: InlineRun[]): InlineRun[] {
@@ -111,29 +99,21 @@ function cleanRuns(runs: InlineRun[]): InlineRun[] {
     const text = normalizeText(r.text).replace(/[ \t]+/g, ' ');
     if (!text) continue;
     const last = out[out.length - 1];
-    if (last && !!last.bold === !!r.bold && !!last.italic === !!r.italic && !!last.underline === !!r.underline && last.link === r.link) {
-      last.text += text;
-    } else out.push({ ...r, text });
+    if (last && !!last.bold === !!r.bold && !!last.italic === !!r.italic && !!last.underline === !!r.underline && !!last.decoration === !!r.decoration && last.link === r.link) last.text += text;
+    else out.push({ ...r, text });
   }
-  // trim edges
   if (out.length) { out[0].text = out[0].text.replace(/^\s+/, ''); out[out.length - 1].text = out[out.length - 1].text.replace(/\s+$/, ''); }
   return out.filter(r => r.text.length > 0);
 }
-
-function textFromRuns(runs: InlineRun[]): string {
-  return runs.map(r => r.text).join('');
-}
-
-function hasVisibleText(runs: InlineRun[]): boolean {
-  return textFromRuns(runs).trim().length > 0;
-}
+function textFromRuns(runs: InlineRun[]): string { return runs.map(r => r.text).join(''); }
+function hasVisibleText(runs: InlineRun[]): boolean { return textFromRuns(runs).trim().length > 0; }
 
 function getAlign(el: Element): 'left' | 'center' | 'right' | 'justify' | undefined {
   const style = (el.getAttribute('style') || '').toLowerCase();
   const m = style.match(/text-align\s*:\s*(left|center|right|justify)/);
   if (m) return m[1] as any;
   const align = (el.getAttribute('align') || '').toLowerCase();
-  if (align === 'left' || align === 'center' || align === 'right' || align === 'justify') return align;
+  if (['left', 'center', 'right', 'justify'].includes(align)) return align as any;
   if (el.classList.contains('ql-align-center')) return 'center';
   if (el.classList.contains('ql-align-right')) return 'right';
   if (el.classList.contains('ql-align-justify')) return 'justify';
@@ -150,6 +130,7 @@ function parseInline(node: Node, style: InlineStyle, link?: string): InlineRun[]
     bold: style.bold || tag === 'strong' || tag === 'b',
     italic: style.italic || tag === 'em' || tag === 'i',
     underline: style.underline || tag === 'u',
+    decoration: style.decoration || (tag === 's' || tag === 'strike' || tag === 'del' ? 'lineThrough' : undefined),
   };
   const nextLink = tag === 'a' ? (el.getAttribute('href') || link) : link;
   const runs: InlineRun[] = [];
@@ -160,7 +141,6 @@ function parseInline(node: Node, style: InlineStyle, link?: string): InlineRun[]
 function parseBlocksFromHtml(html?: string | null): Block[] {
   if (!html || !String(html).trim()) return [];
   const raw = String(html).trim();
-  // plain text
   if (!/<[a-z][\s\S]*>/i.test(raw)) {
     return raw.split(/\n{2,}/).map(p => p.trim()).filter(Boolean).map(p => ({ type: 'paragraph', runs: [{ text: p }] }));
   }
@@ -168,20 +148,13 @@ function parseBlocksFromHtml(html?: string | null): Block[] {
   const body = doc.body;
   const blocks: Block[] = [];
 
-  const pushParagraphFromRuns = (runs: InlineRun[], align?: any, indent?: number) => {
-    // split on newlines into separate paragraphs
+  const pushParagraphFromRuns = (runs: InlineRun[], align?: any) => {
     const parts: InlineRun[][] = [[]];
     for (const r of runs) {
       const segs = r.text.split('\n');
-      segs.forEach((seg, i) => {
-        if (i > 0) parts.push([]);
-        if (seg) parts[parts.length - 1].push({ ...r, text: seg });
-      });
+      segs.forEach((seg, i) => { if (i > 0) parts.push([]); if (seg) parts[parts.length - 1].push({ ...r, text: seg }); });
     }
-    for (const part of parts) {
-      const cleaned = cleanRuns(part);
-      if (hasVisibleText(cleaned)) blocks.push({ type: 'paragraph', runs: cleaned, align, indent });
-    }
+    for (const part of parts) { const cleaned = cleanRuns(part); if (hasVisibleText(cleaned)) blocks.push({ type: 'paragraph', runs: cleaned, align }); }
   };
 
   const walkList = (listEl: Element, ordered: boolean, level: number) => {
@@ -189,25 +162,18 @@ function parseBlocksFromHtml(html?: string | null): Block[] {
     Array.from(listEl.children).forEach((li) => {
       if (li.tagName.toLowerCase() !== 'li') return;
       idx += 1;
-      // separate nested lists
-      const nested: Element[] = [];
       const clone = li.cloneNode(true) as HTMLElement;
-      clone.querySelectorAll('ul,ol').forEach(n => { nested.push(n); n.remove(); });
+      clone.querySelectorAll('ul,ol').forEach(n => n.remove());
       const runs = cleanRuns(parseInline(clone, {}));
       if (hasVisibleText(runs)) blocks.push({ type: 'list-item', runs, ordered, index: idx, level });
-      nested.forEach(n => walkList(n, n.tagName.toLowerCase() === 'ol', level + 1));
-      // also detect nested lists that were direct children in original structure
-      Array.from(li.children).forEach(ch => {
-        const t = ch.tagName.toLowerCase();
-        if (t === 'ul' || t === 'ol') walkList(ch, t === 'ol', level + 1);
-      });
+      Array.from(li.children).forEach(ch => { const t = ch.tagName.toLowerCase(); if (t === 'ul' || t === 'ol') walkList(ch, t === 'ol', level + 1); });
     });
   };
 
   const parseTable = (table: Element): Block | null => {
-    const rows: TableCell[][] = [];
+    const rows: TableCellDef[][] = [];
     table.querySelectorAll('tr').forEach((tr) => {
-      const cells: TableCell[] = [];
+      const cells: TableCellDef[] = [];
       tr.querySelectorAll('th,td').forEach((cell) => {
         const isHeader = cell.tagName.toLowerCase() === 'th';
         const runs = cleanRuns(parseInline(cell, {}));
@@ -221,16 +187,14 @@ function parseBlocksFromHtml(html?: string | null): Block[] {
 
   const processElement = (el: Element) => {
     const tag = el.tagName.toLowerCase();
-    if (tag === 'h1' || tag === 'h2' || tag === 'h3') {
+    if (tag === 'h1' || tag === 'h2' || tag === 'h3' || tag === 'h4' || tag === 'h5' || tag === 'h6') {
       const runs = cleanRuns(parseInline(el, {}));
       if (hasVisibleText(runs)) blocks.push({ type: 'heading', level: tag === 'h1' ? 1 : tag === 'h2' ? 2 : 3, runs, align: getAlign(el) });
       return;
     }
     if (tag === 'p' || tag === 'div' || tag === 'section' || tag === 'article') {
-      // if contains block children, recurse
       const blockChildren = Array.from(el.children).filter(c => ['p','div','section','article','ul','ol','table','blockquote','h1','h2','h3','h4','h5','h6','hr','pre'].includes(c.tagName.toLowerCase()));
       if (blockChildren.length > 0) {
-        // emit inline-leading text if any
         const clone = el.cloneNode(true) as HTMLElement;
         Array.from(clone.children).forEach(c => { if (['P','DIV','SECTION','ARTICLE','UL','OL','TABLE','BLOCKQUOTE','H1','H2','H3','H4','H5','H6','HR','PRE'].includes(c.tagName)) c.remove(); });
         const leading = cleanRuns(parseInline(clone, {}));
@@ -243,20 +207,10 @@ function parseBlocksFromHtml(html?: string | null): Block[] {
       return;
     }
     if (tag === 'ul' || tag === 'ol') { walkList(el, tag === 'ol', 0); return; }
-    if (tag === 'blockquote') {
-      const runs = cleanRuns(parseInline(el, {}));
-      if (hasVisibleText(runs)) blocks.push({ type: 'blockquote', runs });
-      return;
-    }
-    if (tag === 'pre') {
-      const text = normalizeText(el.textContent || '');
-      text.split('\n').forEach(line => { if (line.trim()) blocks.push({ type: 'paragraph', runs: [{ text: line }] }); });
-      return;
-    }
+    if (tag === 'blockquote') { const runs = cleanRuns(parseInline(el, {})); if (hasVisibleText(runs)) blocks.push({ type: 'blockquote', runs }); return; }
+    if (tag === 'pre') { const text = normalizeText(el.textContent || ''); text.split('\n').forEach(line => { if (line.trim()) blocks.push({ type: 'paragraph', runs: [{ text: line }] }); }); return; }
     if (tag === 'table') { const t = parseTable(el); if (t) blocks.push(t); return; }
     if (tag === 'hr') { blocks.push({ type: 'hr' }); return; }
-    if (tag === 'br') return;
-    // fallback: treat as paragraph/container
     const blockChildren = Array.from(el.children).filter(c => ['p','div','section','article','ul','ol','table','blockquote','h1','h2','h3','h4','h5','h6','hr','pre'].includes(c.tagName.toLowerCase()));
     if (blockChildren.length) { Array.from(el.children).forEach(c => processElement(c)); return; }
     const runs = cleanRuns(parseInline(el, {}));
@@ -264,20 +218,83 @@ function parseBlocksFromHtml(html?: string | null): Block[] {
   };
 
   Array.from(body.childNodes).forEach((node) => {
-    if (node.nodeType === Node.TEXT_NODE) {
-      const t = normalizeText(node.nodeValue || '').trim();
-      if (t) blocks.push({ type: 'paragraph', runs: [{ text: t }] });
-      return;
-    }
+    if (node.nodeType === Node.TEXT_NODE) { const t = normalizeText(node.nodeValue || '').trim(); if (t) blocks.push({ type: 'paragraph', runs: [{ text: t }] }); return; }
     if (node.nodeType === Node.ELEMENT_NODE) processElement(node as Element);
   });
-
-  // fallback: if nothing parsed (e.g. just inline nodes)
-  if (!blocks.length) {
-    const runs = cleanRuns(parseInline(body, {}));
-    if (hasVisibleText(runs)) pushParagraphFromRuns(runs);
-  }
+  if (!blocks.length) { const runs = cleanRuns(parseInline(body, {})); if (hasVisibleText(runs)) pushParagraphFromRuns(runs); }
   return blocks;
+}
+
+
+function runsToPdfText(runs: InlineRun[]): ContentText | string {
+  const cleaned = cleanRuns(runs);
+  if (!cleaned.length) return '';
+  if (cleaned.length === 1) {
+    const r = cleaned[0];
+    const hasStyle = r.bold || r.italic || r.underline || r.decoration || r.link;
+    if (!hasStyle) return r.text;
+    return { text: r.text, bold: !!r.bold, italics: !!r.italic, decoration: r.decoration ? r.decoration : (r.underline ? 'underline' : undefined), link: r.link || undefined } as any;
+  }
+  return {
+    text: cleaned.map((r) => {
+      const hasStyle = r.bold || r.italic || r.underline || r.decoration || r.link;
+      if (!hasStyle) return r.text;
+      return { text: r.text, bold: !!r.bold, italics: !!r.italic, decoration: r.decoration ? r.decoration : (r.underline ? 'underline' : undefined), link: r.link || undefined } as any;
+    })
+  } as any;
+}
+
+function blocksToContent(blocks: Block[], baseFontSize: number): Content[] {
+  const out: Content[] = [];
+  for (const block of blocks) {
+    if (block.type === 'heading') {
+      const size = block.level === 1 ? baseFontSize + 4 : block.level === 2 ? baseFontSize + 2 : baseFontSize + 0.5;
+      out.push({ ...(runsToPdfText(block.runs.map(r => ({ ...r, bold: true }))) as any), fontSize: size, bold: true, alignment: block.align || 'left', margin: [0, 2, 0, 4] } as any);
+    } else if (block.type === 'paragraph') {
+      out.push({ ...(runsToPdfText(block.runs) as any), fontSize: baseFontSize, alignment: block.align || 'justify', margin: [0, 0, 0, 6], lineHeight: 1.25 } as any);
+    } else if (block.type === 'list-item') {
+      // Represent lists as indented paragraphs with bullet/number prefix (keeps real text and numbering).
+      const prefix = block.ordered ? `${block.index}. ` : '? ';
+      const indent = 10 + block.level * 14;
+      out.push({ ...(runsToPdfText([{ text: prefix }, ...block.runs]) as any), fontSize: baseFontSize, margin: [indent, 0, 0, 3], lineHeight: 1.2, alignment: 'left' } as any);
+    } else if (block.type === 'blockquote') {
+      out.push({ table: { widths: ['*'], body: [[{ ...(runsToPdfText(block.runs) as any), fontSize: baseFontSize - 0.5, color: '#444444', margin: [4, 2, 2, 2] }]] }, layout: { hLineWidth: () => 0, vLineWidth: (i: number) => i === 0 ? 1.5 : 0, vLineColor: () => '#999999', paddingLeft: () => 6, paddingRight: () => 2, paddingTop: () => 2, paddingBottom: () => 2 }, margin: [6, 2, 0, 6] } as any);
+    } else if (block.type === 'hr') {
+      out.push({ canvas: [{ type: 'line', x1: 0, y1: 0, x2: 515, y2: 0, lineWidth: 0.5, lineColor: '#888888' }], margin: [0, 4, 0, 6] } as any);
+    } else if (block.type === 'spacer') {
+      out.push({ text: ' ', fontSize: 4, margin: [0, 0, 0, block.size || 2] });
+    } else if (block.type === 'table') {
+      out.push(tableToContent(block.rows, baseFontSize));
+    }
+  }
+  return out;
+}
+
+function tableToContent(rows: TableCellDef[][], baseFontSize: number): ContentTable {
+  const colCount = Math.max(...rows.map(r => r.length), 1);
+  const body: TableCell[][] = rows.map((row) => {
+    const outRow: TableCell[] = [];
+    for (let c = 0; c < colCount; c++) {
+      const cell = row[c] || { runs: [{ text: ' ' }] };
+      const cellRuns = cleanRuns(cell.runs.length ? cell.runs : [{ text: ' ' }]);
+      outRow.push({ ...(runsToPdfText(cell.header ? cellRuns.map(r => ({ ...r, bold: true })) : cellRuns) as any), fontSize: Math.max(8.5, baseFontSize - 0.8), margin: [2, 2, 2, 2] } as any);
+    }
+    return outRow;
+  });
+  return {
+    table: { headerRows: rows.length > 1 && rows[0].every(c => c.header) ? 1 : 0, widths: Array(colCount).fill('*'), body },
+    layout: {
+      hLineWidth: () => 0.5,
+      vLineWidth: () => 0.5,
+      hLineColor: () => '#888888',
+      vLineColor: () => '#888888',
+      paddingLeft: () => 3,
+      paddingRight: () => 3,
+      paddingTop: () => 2,
+      paddingBottom: () => 2,
+    },
+    margin: [0, 2, 0, 8],
+  } as any;
 }
 
 
@@ -297,208 +314,6 @@ export function sanitizeFileName(caseTitle: string, grNumber?: string | null, su
   return `${parts.filter(Boolean).join('_') || 'Document'}.pdf`;
 }
 
-function mm(n: number) { return n; }
-
-class PdfWriter {
-  pdf: jsPDF;
-  pageWidth: number;
-  pageHeight: number;
-  marginX: number;
-  marginTop: number;
-  marginBottom: number;
-  contentWidth: number;
-  y: number;
-  useUnicode = false;
-  fontName = 'helvetica';
-
-  constructor(paperSize: 'A4' | 'Letter' | 'Legal' = 'A4') {
-    const [pw, ph] = PAGE_FORMATS[paperSize] || PAGE_FORMATS.A4;
-    this.pdf = new jsPDF({ orientation: 'portrait', unit: 'mm', format: [pw, ph], compress: true });
-    this.pageWidth = pw; this.pageHeight = ph;
-    this.marginX = PAGE_MARGIN_X_MM;
-    this.marginTop = PAGE_MARGIN_Y_MM + 8;
-    this.marginBottom = PAGE_MARGIN_Y_MM + 10;
-    this.contentWidth = pw - this.marginX * 2;
-    this.y = this.marginTop;
-  }
-
-  async initFonts() {
-    this.useUnicode = await ensureFonts(this.pdf);
-    this.fontName = this.useUnicode ? FONT_NAME : 'helvetica';
-  }
-
-  setFont(style: FontKey, size: number, color = 0) {
-    setFont(this.pdf, style, this.useUnicode);
-    this.pdf.setFontSize(size);
-    this.pdf.setTextColor(color);
-  }
-
-  ensureSpace(needed: number) {
-    if (this.y + needed <= this.pageHeight - this.marginBottom) return;
-    this.pdf.addPage();
-    this.y = this.marginTop;
-  }
-
-  lineHeight(size: number, mult = 1.4) { return size * 0.3528 * mult; }
-
-  splitRunsToLines(runs: InlineRun[], maxWidth: number, fontSize: number): InlineRun[][] {
-    const lines: InlineRun[][] = [[]];
-    let lineWidth = 0;
-    const pushToken = (token: string, style: InlineRun, isSpace: boolean) => {
-      if (!token) return;
-      this.setFont(styleToKey(style), fontSize, 0);
-      const w = this.pdf.getTextWidth(token);
-      if (!isSpace && lineWidth + w > maxWidth && lineWidth > 0) {
-        // new line
-        lines.push([]);
-        lineWidth = 0;
-        // trim leading spaces on new line
-        token = token.replace(/^\s+/, '');
-        if (!token) return;
-      }
-      // if still too big (single long token), hard break
-      if (this.pdf.getTextWidth(token) > maxWidth && !isSpace) {
-        let rest = token;
-        while (rest) {
-          let cut = rest.length;
-          while (cut > 1 && this.pdf.getTextWidth(rest.slice(0, cut)) > maxWidth) cut--;
-          const chunk = rest.slice(0, cut);
-          const last = lines[lines.length - 1];
-          last.push({ ...style, text: chunk });
-          rest = rest.slice(cut);
-          if (rest) { lines.push([]); lineWidth = 0; }
-          else { lineWidth = this.pdf.getTextWidth(chunk); }
-        }
-        return;
-      }
-      const lastLine = lines[lines.length - 1];
-      const lastRun = lastLine[lastLine.length - 1];
-      if (lastRun && !!lastRun.bold === !!style.bold && !!lastRun.italic === !!style.italic && !!lastRun.underline === !!style.underline && lastRun.link === style.link) {
-        lastRun.text += token;
-      } else {
-        lastLine.push({ ...style, text: token });
-      }
-      lineWidth += w;
-    };
-
-    for (const run of cleanRuns(runs)) {
-      const parts = run.text.split(/(\s+)/);
-      for (const part of parts) {
-        if (!part) continue;
-        const isSpace = /^\s+$/.test(part);
-        // avoid leading space at line start
-        if (isSpace && lineWidth === 0) continue;
-        pushToken(part, run, isSpace);
-      }
-    }
-    // trim trailing spaces
-    return lines.map(line => {
-      if (!line.length) return line;
-      const last = line[line.length - 1];
-      last.text = last.text.replace(/\s+$/, '');
-      return line.filter(r => r.text);
-    }).filter(line => line.length > 0);
-  }
-
-  drawRunsLine(line: InlineRun[], x: number, y: number, maxWidth: number, fontSize: number, align: 'left'|'center'|'right'|'justify', isLastLine: boolean) {
-    const lineTextWidth = line.reduce((sum, r) => { this.setFont(styleToKey(r), fontSize, 0); return sum + this.pdf.getTextWidth(r.text); }, 0);
-    let startX = x;
-    let extraSpace = 0;
-    if (align === 'center') startX = x + (maxWidth - lineTextWidth) / 2;
-    else if (align === 'right') startX = x + (maxWidth - lineTextWidth);
-    else if (align === 'justify' && !isLastLine) {
-      const spaces = line.reduce((n, r) => n + (r.text.match(/ /g) || []).length, 0);
-      if (spaces > 0 && lineTextWidth < maxWidth) extraSpace = (maxWidth - lineTextWidth) / spaces;
-    }
-    let cursor = startX;
-    for (const run of line) {
-      this.setFont(styleToKey(run), fontSize, 0);
-      if (extraSpace > 0 && run.text.includes(' ')) {
-        // draw word by word
-        const parts = run.text.split(/( )/);
-        for (const part of parts) {
-          if (!part) continue;
-          this.pdf.text(part, cursor, y);
-          const w = this.pdf.getTextWidth(part);
-          cursor += w + (part === ' ' ? extraSpace : 0);
-        }
-      } else {
-        this.pdf.text(run.text, cursor, y);
-        cursor += this.pdf.getTextWidth(run.text);
-      }
-      if (run.underline) {
-        const w = this.pdf.getTextWidth(run.text);
-        const uy = y + 0.35;
-        this.pdf.setDrawColor(0);
-        this.pdf.setLineWidth(Math.max(0.1, fontSize * 0.02));
-        // approximate underline under full run (not perfect for justified but ok)
-        const runW = extraSpace > 0 && run.text.includes(' ') ? (w + extraSpace * ((run.text.match(/ /g)||[]).length)) : w;
-        this.pdf.line(cursor - runW, uy, cursor, uy);
-      }
-    }
-  }
-
-  writeParagraph(runs: InlineRun[], opts?: { size?: number; color?: number; align?: 'left'|'center'|'right'|'justify'; indent?: number; lineHeightMult?: number; spaceAfter?: number; style?: FontKey; }) {
-    const size = opts?.size ?? 10.5;
-    const align = opts?.align ?? 'left';
-    const indent = opts?.indent ?? 0;
-    const maxWidth = this.contentWidth - indent;
-    const lh = this.lineHeight(size, opts?.lineHeightMult ?? 1.45);
-    const styledRuns = cleanRuns(runs).map(r => ({ ...r, bold: r.bold || opts?.style === 'bold' || opts?.style === 'bolditalic', italic: r.italic || opts?.style === 'italic' || opts?.style === 'bolditalic' }));
-    if (!styledRuns.length) { this.y += lh * 0.5; return; }
-    const lines = this.splitRunsToLines(styledRuns, maxWidth, size);
-    for (let i = 0; i < lines.length; i++) {
-      this.ensureSpace(lh + 1);
-      this.pdf.setTextColor(opts?.color ?? 0);
-      this.drawRunsLine(lines[i], this.marginX + indent, this.y, maxWidth, size, align, i === lines.length - 1);
-      this.y += lh;
-    }
-    this.y += (opts?.spaceAfter ?? 1.2);
-  }
-
-  writeHeading(textOrRuns: string | InlineRun[], level: 1|2|3, align?: 'left'|'center'|'right'|'justify') {
-    const runs = typeof textOrRuns === 'string' ? [{ text: textOrRuns, bold: true }] : textOrRuns.map(r => ({ ...r, bold: true }));
-    const size = level === 1 ? 15 : level === 2 ? 12.5 : 11;
-    this.ensureSpace(this.lineHeight(size, 1.3) + 6);
-    this.writeParagraph(runs, { size, align: align || 'left', lineHeightMult: 1.3, spaceAfter: 1.5 });
-  }
-
-  drawHr() {
-    this.ensureSpace(4);
-    this.pdf.setDrawColor(120);
-    this.pdf.setLineWidth(0.2);
-    this.pdf.line(this.marginX, this.y, this.pageWidth - this.marginX, this.y);
-    this.y += 3;
-  }
-}
-
-
-function styleToKey(s: InlineStyle): FontKey {
-  if (s.bold && s.italic) return 'bolditalic';
-  if (s.bold) return 'bold';
-  if (s.italic) return 'italic';
-  return 'normal';
-}
-
-function isRichTextEmpty(html?: string | null): boolean {
-  if (!html) return true;
-  const t = normalizeText(decodeEntities(String(html).replace(/<[^>]*>/g, ' '))).replace(/\s+/g, ' ').trim();
-  return t.length === 0;
-}
-
-function plainText(html?: string | null): string {
-  if (!html) return '';
-  if (!/<[a-z][\s\S]*>/i.test(String(html))) return normalizeText(String(html)).trim();
-  return normalizeText(decodeEntities(String(html).replace(/<br\s*\/?>/gi, '\n').replace(/<\/(p|div|li|h\d|tr)>/gi, '\n').replace(/<[^>]*>/g, ' '))).replace(/[ \t]+/g, ' ').replace(/\n{3,}/g, '\n\n').trim();
-}
-
-function formatDate(value?: string | null): string {
-  if (!value) return '';
-  const d = new Date(value);
-  if (Number.isNaN(d.getTime())) return String(value);
-  return d.toLocaleDateString(undefined, { month: 'long', day: 'numeric', year: 'numeric' });
-}
-
 export function triggerBrowserPrint(elementId?: string): void {
   if (!elementId) { window.print(); return; }
   const element = document.getElementById(elementId);
@@ -514,129 +329,24 @@ export function triggerBrowserPrint(elementId?: string): void {
   else printWindow.onload = () => setTimeout(doPrint, 300);
 }
 
-function renderBlocks(writer: PdfWriter, blocks: Block[], baseSize: number, color = 0) {
-  for (const block of blocks) {
-    if (block.type === 'heading') {
-      const size = block.level === 1 ? baseSize + 4 : block.level === 2 ? baseSize + 2 : baseSize + 0.5;
-      writer.ensureSpace(writer.lineHeight(size, 1.3) + 4);
-      writer.writeParagraph(block.runs.map(r => ({ ...r, bold: true })), { size, align: block.align || 'left', lineHeightMult: 1.3, spaceAfter: 1.8, color });
-    } else if (block.type === 'paragraph') {
-      writer.writeParagraph(block.runs, { size: baseSize, align: block.align || 'justify', lineHeightMult: 1.45, spaceAfter: 1.4, color });
-    } else if (block.type === 'list-item') {
-      const indent = 4 + block.level * 6;
-      const bullet = block.ordered ? `${block.index}. ` : '- ';
-      const runs: InlineRun[] = [{ text: bullet }, ...block.runs];
-      writer.writeParagraph(runs, { size: baseSize, align: 'left', indent, lineHeightMult: 1.45, spaceAfter: 0.8, color });
-    } else if (block.type === 'blockquote') {
-      const x = writer.marginX + 4;
-      const startY = writer.y - 2;
-      writer.writeParagraph(block.runs, { size: baseSize - 0.2, align: 'left', indent: 8, lineHeightMult: 1.45, spaceAfter: 1.5, color: 50 });
-      writer.pdf.setDrawColor(160);
-      writer.pdf.setLineWidth(0.6);
-      writer.pdf.line(x, startY, x, writer.y - 1.5);
-    } else if (block.type === 'hr') {
-      writer.drawHr();
-    } else if (block.type === 'spacer') {
-      writer.y += (block.size || 2);
-    } else if (block.type === 'table') {
-      renderTable(writer, block.rows, baseSize);
-    }
-  }
+function isRichTextEmpty(html?: string | null): boolean {
+  if (!html) return true;
+  const t = normalizeText(decodeEntities(String(html).replace(/<[^>]*>/g, ' '))).replace(/\s+/g, ' ').trim();
+  return t.length === 0;
 }
-
-function renderTable(writer: PdfWriter, rows: TableCell[][], baseSize: number) {
-  if (!rows.length) return;
-  const colCount = Math.max(...rows.map(r => r.length), 1);
-  const colWidth = writer.contentWidth / colCount;
-  const cellPadX = 1.5;
-  const cellPadY = 1.5;
-  const fontSize = Math.max(8.5, baseSize - 0.8);
-  const lh = writer.lineHeight(fontSize, 1.3);
-
-  // compute row heights
-  const rowHeights = rows.map((row) => {
-    let maxH = lh + cellPadY * 2;
-    for (let c = 0; c < colCount; c++) {
-      const cell = row[c] || { runs: [{ text: '' }] };
-      const lines = writer.splitRunsToLines(cleanRuns(cell.runs), colWidth - cellPadX * 2, fontSize);
-      const h = Math.max(1, lines.length) * lh + cellPadY * 2;
-      if (h > maxH) maxH = h;
-    }
-    return maxH;
-  });
-
-  rows.forEach((row, rIdx) => {
-    const rowH = rowHeights[rIdx];
-    // page break: if row doesn't fit and it's not absurdly tall, move to next page
-    if (writer.y + rowH > writer.pageHeight - writer.marginBottom) {
-      if (rowH < (writer.pageHeight - writer.marginTop - writer.marginBottom) * 0.6) {
-        writer.pdf.addPage();
-        writer.y = writer.marginTop;
-      } else {
-        // tall row: allow it to start at top of fresh page; will overflow but better than nothing
-        if (writer.y > writer.marginTop + 2) { writer.pdf.addPage(); writer.y = writer.marginTop; }
-      }
-    }
-
-    // draw cells
-    for (let c = 0; c < colCount; c++) {
-      const cell = row[c] || { runs: [{ text: '' }] };
-      const x = writer.marginX + c * colWidth;
-      const y = writer.y;
-      // background for header
-      if (cell.header || rIdx === 0 && rows.length > 1 && rows[0].every(cc => cc.header)) {
-        writer.pdf.setFillColor(245, 245, 245);
-        writer.pdf.rect(x, y, colWidth, rowH, 'F');
-      }
-      writer.pdf.setDrawColor(120);
-      writer.pdf.setLineWidth(0.15);
-      writer.pdf.rect(x, y, colWidth, rowH);
-      const lines = writer.splitRunsToLines(cleanRuns(cell.runs.length ? cell.runs : [{ text: ' ' }]), colWidth - cellPadX * 2, fontSize);
-      let ty = y + cellPadY + fontSize * 0.3528;
-      for (const line of lines) {
-        if (ty > y + rowH - cellPadY + 0.5) break;
-        const styled = cell.header ? line.map(r => ({ ...r, bold: true })) : line;
-        writer.pdf.setTextColor(0);
-        writer.drawRunsLine(styled, x + cellPadX, ty, colWidth - cellPadX * 2, fontSize, 'left', true);
-        ty += lh;
-      }
-    }
-    writer.y += rowH;
-  });
-  writer.y += 2;
+function plainText(html?: string | null): string {
+  if (!html) return '';
+  if (!/<[a-z][\s\S]*>/i.test(String(html))) return normalizeText(String(html)).trim();
+  return normalizeText(decodeEntities(String(html).replace(/<br\s*\/?>/gi, '\n').replace(/<\/(p|div|li|h\d|tr)>/gi, '\n').replace(/<[^>]*>/g, ' '))).replace(/[ \t]+/g, ' ').replace(/\n{3,}/g, '\n\n').trim();
 }
-
-function drawHeaderFooter(writer: PdfWriter, meta: { title: string; grNumber?: string | null; footerLabel: string }, pageNumber: number, total: number) {
-  const { pdf, marginX, pageWidth, pageHeight, contentWidth } = writer;
-  setFont(pdf, 'normal', writer.useUnicode);
-  pdf.setFontSize(HEADER_FONT_SIZE);
-  pdf.setTextColor(90);
-  if (pageNumber > 1) {
-    const title = (meta.title || 'Document').trim();
-    const maxW = contentWidth - 55;
-    let t = title;
-    while (t && pdf.getTextWidth(t) > maxW) t = t.slice(0, -1);
-    if (t && t !== title) t = t.trimEnd() + '...';
-    if (t) pdf.text(t.toUpperCase(), marginX, PAGE_MARGIN_Y_MM - 9);
-    const gr = (meta.grNumber || '').trim();
-    if (gr) pdf.text(gr, pageWidth - marginX, PAGE_MARGIN_Y_MM - 9, { align: 'right' });
-    pdf.setDrawColor(170); pdf.setLineWidth(0.2);
-    pdf.line(marginX, PAGE_MARGIN_Y_MM - 5, pageWidth - marginX, PAGE_MARGIN_Y_MM - 5);
-  }
-  pdf.setDrawColor(170); pdf.setLineWidth(0.2);
-  pdf.line(marginX, pageHeight - PAGE_MARGIN_Y_MM + 5, pageWidth - marginX, pageHeight - PAGE_MARGIN_Y_MM + 5);
-  setFont(pdf, 'normal', writer.useUnicode);
-  pdf.setFontSize(FOOTER_FONT_SIZE);
-  pdf.setTextColor(90);
-  pdf.text(meta.footerLabel, marginX, pageHeight - PAGE_MARGIN_Y_MM + 9);
-  pdf.text(`Page ${pageNumber} of ${total}`, pageWidth - marginX, pageHeight - PAGE_MARGIN_Y_MM + 9, { align: 'right' });
-  pdf.setTextColor(0);
+function formatDate(value?: string | null): string {
+  if (!value) return '';
+  const d = new Date(value);
+  if (Number.isNaN(d.getTime())) return String(value);
+  return d.toLocaleDateString(undefined, { month: 'long', day: 'numeric', year: 'numeric' });
 }
-
 
 function parseBlocksFromElement(root: HTMLElement): Block[] {
-  // Use the same HTML parsing by serializing the element's relevant content.
-  // Prefer the rich content inside; fall back to outerHTML.
   const clone = root.cloneNode(true) as HTMLElement;
   clone.querySelectorAll('[data-pdf-footer], script, style, noscript').forEach(n => n.remove());
   return parseBlocksFromHtml(clone.innerHTML);
@@ -654,51 +364,51 @@ export async function exportDigestToPDF(
   paperSize: 'A4' | 'Letter' | 'Legal' = 'A4',
   meta: PdfMeta = {}
 ): Promise<void> {
-  const element =
-    document.getElementById(elementId) ||
-    document.getElementById('digest-printable-document') ||
-    document.getElementById('digest-preview');
-  if (!element) {
-    throw new Error(meta.notFoundMessage || 'Document preview element not found for PDF export');
-  }
-
-  const writer = new PdfWriter(paperSize);
-  await writer.initFonts();
-
+  const element = document.getElementById(elementId) || document.getElementById('digest-printable-document') || document.getElementById('digest-preview');
+  if (!element) throw new Error(meta.notFoundMessage || 'Document preview element not found for PDF export');
+  await ensureFonts();
+  const useUnicode = hasUnicodeFont();
   const docTitle = (meta.title || collectMetaFromElement(element).title || 'Document').trim();
   const grNumber = meta.grNumber?.trim() || null;
   const footerLabel = (meta.footerLabel || 'LexStudious PH').trim();
   const author = (meta.author || 'LexStudious PH').trim();
   const subject = (meta.subject || 'Document').trim();
-
-  writer.pdf.setProperties({ title: docTitle, subject, author, creator: author });
-
-  // Render the element content as structured text blocks.
-  // We parse section-by-section to preserve headings/paragraphs/tables/lists.
   const blocks = parseBlocksFromElement(element);
   if (!blocks.length) throw new Error(meta.emptyMessage || 'The document is empty');
 
-  // If element has no obvious h1 heading in parsed blocks, add title.
+  const content: Content[] = [];
   const hasHeading = blocks.some(b => b.type === 'heading');
   if (!hasHeading && docTitle) {
-    writer.writeParagraph([{ text: docTitle, bold: true }], { size: 16, align: 'center', lineHeightMult: 1.3, spaceAfter: 2 });
-    writer.drawHr();
+    content.push({ text: docTitle, fontSize: 16, bold: true, alignment: 'center', margin: [0, 0, 0, 6] });
+    content.push({ canvas: [{ type: 'line', x1: 0, y1: 0, x2: 515, y2: 0, lineWidth: 0.5, lineColor: '#888888' }], margin: [0, 0, 0, 8] });
   }
+  content.push(...blocksToContent(blocks, 10.5));
+  content.push({ canvas: [{ type: 'line', x1: 0, y1: 0, x2: 515, y2: 0, lineWidth: 0.5, lineColor: '#888888' }], margin: [0, 8, 0, 4] });
+  content.push({ columns: [{ text: 'Prepared using LexStudious PH', fontSize: 8, color: '#666666' }, { text: `Date generated: ${new Date().toLocaleDateString(undefined,{year:'numeric',month:'long',day:'numeric'})}`, fontSize: 8, color: '#666666', alignment: 'right' }] });
 
-  renderBlocks(writer, blocks, 10.5, 0);
+  const doc: TDocumentDefinitions = {
+    pageSize: PAGE_SIZES[paperSize] || 'A4',
+    pageMargins: PAGE_MARGINS,
+    defaultStyle: { font: useUnicode ? 'NotoSans' : 'Roboto', fontSize: 10.5, lineHeight: 1.25, color: '#111111' },
+    info: { title: docTitle, author, subject, creator: author },
+    footer: (currentPage: number, pageCount: number) => ({
+      margin: [72, 10, 72, 0],
+      columns: [
+        { text: footerLabel, fontSize: 8, color: '#666666' },
+        { text: `Page ${currentPage} of ${pageCount}`, fontSize: 8, color: '#666666', alignment: 'right' },
+      ],
+    }),
+    header: (currentPage: number) => currentPage > 1 ? ({
+      margin: [72, 28, 72, 0],
+      columns: [
+        { text: docTitle.toUpperCase(), fontSize: 8, color: '#666666' },
+        { text: grNumber || '', fontSize: 8, color: '#666666', alignment: 'right' },
+      ],
+    }) : ({ text: '', margin: [0,0,0,0] }),
+    content,
+  };
 
-  // End mark
-  writer.ensureSpace(10);
-  writer.pdf.setDrawColor(120); writer.pdf.setLineWidth(0.2);
-  writer.pdf.line(writer.marginX, writer.y, writer.pageWidth - writer.marginX, writer.y);
-  writer.y += 4;
-  writer.setFont('normal', 8, 90);
-  writer.pdf.text('Prepared using LexStudious PH', writer.marginX, writer.y);
-  writer.pdf.text(`Date generated: ${new Date().toLocaleDateString(undefined,{year:'numeric',month:'long',day:'numeric'})}`, writer.pageWidth - writer.marginX, writer.y, { align: 'right' });
-
-  const total = writer.pdf.getNumberOfPages();
-  for (let i = 1; i <= total; i++) { writer.pdf.setPage(i); drawHeaderFooter(writer, { title: docTitle, grNumber, footerLabel }, i, total); }
-  writer.pdf.save(fileName);
+  pdfMake.createPdf(doc).download(fileName);
 }
 
 
@@ -759,61 +469,44 @@ function getAutoTextLayout(digest: CaseDigestPdfData, profile?: DigestPdfProfile
   const hasExplicitSize = !!profile?.preferred_font_size?.trim();
   const baseSize = Math.max(10, Math.min(13, parseFloat(profile?.preferred_font_size || '11') || 11));
   let bodyFontSize = baseSize;
-  let lineHeight = 1.45;
-  let titleFontSize = 16;
-  let sectionGap = 2.5;
+  let sectionGap = 6;
   let metaFontSize = 9.5;
   let infoFontSize = 9;
   let sectionTitleSize = 10.5;
-  if (density > 24000) { bodyFontSize = hasExplicitSize ? Math.max(9.5, baseSize - 0.75) : 9.75; lineHeight = 1.32; sectionGap = 1.8; metaFontSize = 8.75; infoFontSize = 8.5; sectionTitleSize = 10; }
-  else if (density > 15000) { bodyFontSize = hasExplicitSize ? Math.max(10, baseSize - 0.5) : 10.25; lineHeight = 1.38; sectionGap = 2.1; metaFontSize = 9; infoFontSize = 8.75; sectionTitleSize = 10.25; }
-  else if (density < 2500) { bodyFontSize = hasExplicitSize ? Math.min(12.5, baseSize + 0.5) : 11.5; lineHeight = 1.55; sectionGap = 3; metaFontSize = 10; infoFontSize = 9.25; sectionTitleSize = 11; }
+  if (density > 24000) { bodyFontSize = hasExplicitSize ? Math.max(9.5, baseSize - 0.75) : 9.75; sectionGap = 4; metaFontSize = 8.75; infoFontSize = 8.5; sectionTitleSize = 10; }
+  else if (density > 15000) { bodyFontSize = hasExplicitSize ? Math.max(10, baseSize - 0.5) : 10.25; sectionGap = 5; metaFontSize = 9; infoFontSize = 8.75; sectionTitleSize = 10.25; }
+  else if (density < 2500) { bodyFontSize = hasExplicitSize ? Math.min(12.5, baseSize + 0.5) : 11.5; sectionGap = 8; metaFontSize = 10; infoFontSize = 9.25; sectionTitleSize = 11; }
   const titleLen = (digest.case_title || '').trim().length;
+  let titleFontSize = 16;
   if (titleLen > 140) titleFontSize = 12.5; else if (titleLen > 100) titleFontSize = 13.5; else if (titleLen > 70) titleFontSize = 14.5; else if (titleLen > 45) titleFontSize = 15.5;
   if (bodyFontSize <= 10 && titleFontSize > 14) titleFontSize -= 0.5;
   if (density > 18000) metaFontSize = Math.min(metaFontSize, 9);
-  return { bodyFontSize, lineHeight, titleFontSize, sectionGap, metaFontSize, infoFontSize, sectionTitleSize };
+  return { bodyFontSize, titleFontSize, sectionGap, metaFontSize, infoFontSize, sectionTitleSize };
 }
 
-function renderRichContent(writer: PdfWriter, html: string | null | undefined, baseSize: number, opts?: { indent?: number }) {
+function sectionHeading(title: string, size: number): Content[] {
+  return [
+    { text: title.toUpperCase(), fontSize: size, bold: true, margin: [0, 2, 0, 2] } as any,
+    { canvas: [{ type: 'line', x1: 0, y1: 0, x2: 515, y2: 0, lineWidth: 0.5, lineColor: '#555555' }], margin: [0, 0, 0, 6] } as any,
+  ];
+}
+
+function richContent(html: string | null | undefined, baseFontSize: number, indent = 0): Content[] {
   const blocks = parseBlocksFromHtml(html);
-  if (!blocks.length) return;
-  // apply indent by wrapping paragraphs/lists - simple approach: temporarily adjust margin
-  if (opts?.indent) {
-    const oldX = writer.marginX;
-    const oldW = writer.contentWidth;
-    writer.marginX = oldX + opts.indent;
-    writer.contentWidth = oldW - opts.indent;
-    renderBlocks(writer, blocks, baseSize, 0);
-    writer.marginX = oldX;
-    writer.contentWidth = oldW;
-  } else {
-    renderBlocks(writer, blocks, baseSize, 0);
-  }
+  if (!blocks.length) return [];
+  const content = blocksToContent(blocks, baseFontSize);
+  if (indent > 0) return content.map(c => (typeof c === 'object' && c ? { ...(c as any), margin: [indent + (((c as any).margin?.[0]) || 0), ((c as any).margin?.[1]) || 0, ((c as any).margin?.[2]) || 0, ((c as any).margin?.[3]) || 0] } : c)) as Content[];
+  return content;
 }
 
-function drawSectionTitle(writer: PdfWriter, title: string, size: number) {
-  writer.ensureSpace(14);
-  writer.setFont('bold', size, 0);
-  const y = writer.y;
-  writer.pdf.text(title.toUpperCase(), writer.marginX, y);
-  writer.y += 1.8;
-  writer.pdf.setDrawColor(60); writer.pdf.setLineWidth(0.25);
-  writer.pdf.line(writer.marginX, writer.y, writer.pageWidth - writer.marginX, writer.y);
-  writer.y += 5;
+function sectionBlock(title: string, contentHtml: string | null | undefined, baseFontSize: number, sectionTitleSize: number, hideEmpty: boolean, sectionGap: number): Content[] {
+  if (hideEmpty && isRichTextEmpty(contentHtml)) return [];
+  const out: Content[] = [...sectionHeading(title, sectionTitleSize)];
+  if (!isRichTextEmpty(contentHtml)) out.push(...richContent(contentHtml, baseFontSize));
+  else out.push({ text: 'No entry provided.', italics: true, color: '#777777', fontSize: Math.max(9, baseFontSize - 1), margin: [4, 0, 0, 2] } as any);
+  out.push({ text: ' ', fontSize: 4, margin: [0, 0, 0, sectionGap] });
+  return out;
 }
-
-function renderSection(writer: PdfWriter, title: string, content: string | null | undefined, baseSize: number, sectionTitleSize: number, hideEmpty: boolean, sectionGap: number) {
-  if (hideEmpty && isRichTextEmpty(content)) return;
-  drawSectionTitle(writer, title, sectionTitleSize);
-  if (!isRichTextEmpty(content)) {
-    renderRichContent(writer, content, baseSize);
-  } else {
-    writer.writeParagraph([{ text: 'No entry provided.', italic: true }], { size: Math.max(9, baseSize - 1), color: 110, indent: 2, align: 'left', spaceAfter: 2 });
-  }
-  writer.y += sectionGap;
-}
-
 
 export async function exportCaseDigestToPDF(
   digest: CaseDigestPdfData,
@@ -821,41 +514,24 @@ export async function exportCaseDigestToPDF(
   paperSize: 'A4' | 'Letter' | 'Legal' = 'A4',
   profile?: DigestPdfProfile | null
 ): Promise<void> {
-  const writer = new PdfWriter(paperSize);
-  await writer.initFonts();
+  await ensureFonts();
+  const useUnicode = hasUnicodeFont();
   const layout = getAutoTextLayout(digest, profile);
   const bodyFontSize = layout.bodyFontSize;
-  const lineHeight = layout.lineHeight;
   const hideEmpty = !!profile?.hide_empty_sections;
-
   const title = (digest.case_title || 'Untitled Case').trim();
   const docTitle = title || 'Case Digest';
-  writer.pdf.setProperties({ title: docTitle, subject: 'Case Digest', author: 'LexStudious PH', creator: 'LexStudious PH' });
+  const content: Content[] = [];
 
   // Masthead
-  writer.setFont('normal', 8.5, 70);
-  writer.pdf.text('CASE DIGEST  |  PHILIPPINE JURISPRUDENCE', writer.pageWidth / 2, writer.y, { align: 'center' });
-  writer.y += 3;
-  writer.pdf.setDrawColor(0); writer.pdf.setLineWidth(0.3);
-  writer.pdf.line(writer.marginX, writer.y, writer.pageWidth - writer.marginX, writer.y);
-  writer.y += 8;
-  writer.setFont('bold', layout.titleFontSize, 0);
-  const titleLines = writer.pdf.splitTextToSize(title.toUpperCase(), writer.contentWidth - 10);
-  const titleLineH = layout.titleFontSize * 0.42;
-  for (const tl of titleLines) { writer.pdf.text(tl, writer.pageWidth / 2, writer.y, { align: 'center' }); writer.y += titleLineH; }
-  writer.y += 2;
-  writer.setFont('normal', layout.metaFontSize, 30);
-  if (digest.gr_number?.trim()) { writer.pdf.text(String(digest.gr_number).trim(), writer.pageWidth / 2, writer.y, { align: 'center' }); writer.y += 4.5; }
-  const metaParts = [
-    digest.decision_date ? `Promulgated: ${formatDate(digest.decision_date)}` : '',
-    digest.ponente ? `Ponente: ${String(digest.ponente).trim()}` : '',
-  ].filter(Boolean);
-  if (metaParts.length) { writer.pdf.text(metaParts.join('   |   '), writer.pageWidth / 2, writer.y, { align: 'center' }); writer.y += 4.5; }
-  writer.y += 2;
-  writer.pdf.setDrawColor(0); writer.pdf.setLineWidth(0.6); writer.pdf.line(writer.marginX, writer.y, writer.pageWidth - writer.marginX, writer.y);
-  writer.y += 1.5;
-  writer.pdf.setLineWidth(0.2); writer.pdf.line(writer.marginX, writer.y, writer.pageWidth - writer.marginX, writer.y);
-  writer.y += 6;
+  content.push({ text: 'CASE DIGEST  |  PHILIPPINE JURISPRUDENCE', fontSize: 8.5, color: '#555555', alignment: 'center', margin: [0, 0, 0, 4] });
+  content.push({ canvas: [{ type: 'line', x1: 0, y1: 0, x2: 515, y2: 0, lineWidth: 0.6, lineColor: '#000000' }], margin: [0, 0, 0, 8] });
+  content.push({ text: title.toUpperCase(), fontSize: layout.titleFontSize, bold: true, alignment: 'center', margin: [10, 0, 10, 4] });
+  if (digest.gr_number?.trim()) content.push({ text: String(digest.gr_number).trim(), fontSize: layout.metaFontSize, alignment: 'center', color: '#333333', margin: [0, 0, 0, 2] });
+  const metaParts = [digest.decision_date ? `Promulgated: ${formatDate(digest.decision_date)}` : '', digest.ponente ? `Ponente: ${String(digest.ponente).trim()}` : ''].filter(Boolean);
+  if (metaParts.length) content.push({ text: metaParts.join('   |   '), fontSize: layout.metaFontSize, alignment: 'center', color: '#333333', margin: [0, 0, 0, 4] });
+  content.push({ canvas: [{ type: 'line', x1: 0, y1: 0, x2: 515, y2: 0, lineWidth: 1, lineColor: '#000000' }], margin: [0, 0, 0, 1] });
+  content.push({ canvas: [{ type: 'line', x1: 0, y1: 0, x2: 515, y2: 0, lineWidth: 0.4, lineColor: '#000000' }], margin: [0, 0, 0, 8] });
 
   // Case info block
   const infoRows: Array<[string, string]> = [];
@@ -868,173 +544,139 @@ export async function exportCaseDigestToPDF(
   if (digest.decision_date?.trim()) infoRows.push(['Date of Promulgation', formatDate(digest.decision_date)]);
   if (digest.ponente?.trim()) infoRows.push(['Ponente', String(digest.ponente).trim()]);
   if (infoRows.length) {
-    const labelW = 42;
-    const rowH = Math.max(4.8, layout.infoFontSize * 0.58);
-    const boxH = infoRows.length * rowH + 4;
-    writer.ensureSpace(boxH + 4);
-    writer.pdf.setDrawColor(180); writer.pdf.setFillColor(250, 250, 250);
-    writer.pdf.rect(writer.marginX, writer.y - 3, writer.contentWidth, boxH, 'FD');
-    for (const [label, value] of infoRows) {
-      writer.setFont('bold', layout.infoFontSize, 30);
-      writer.pdf.text(`${label}:`, writer.marginX + 2, writer.y);
-      writer.setFont('normal', layout.infoFontSize, 0);
-      const valLines = writer.pdf.splitTextToSize(value, writer.contentWidth - labelW - 6);
-      writer.pdf.text(valLines[0] || '', writer.marginX + labelW, writer.y);
-      writer.y += rowH;
-      for (let vi = 1; vi < valLines.length; vi++) { writer.ensureSpace(rowH); writer.pdf.text(valLines[vi], writer.marginX + labelW, writer.y); writer.y += rowH - 0.5; }
-    }
-    writer.y += 2;
+    content.push({
+      table: { widths: [130, '*'], body: infoRows.map(([label, value]) => ([{ text: `${label}:`, bold: true, fontSize: layout.infoFontSize, color: '#333333' }, { text: value, fontSize: layout.infoFontSize }])) },
+      layout: { hLineWidth: () => 0, vLineWidth: () => 0, paddingLeft: () => 3, paddingRight: () => 3, paddingTop: () => 2, paddingBottom: () => 2 },
+      margin: [0, 0, 0, 6],
+    } as any);
   }
-  if (digest.source_url?.trim()) {
-    writer.writeParagraph([{ text: `Source: ${String(digest.source_url).trim()}`, italic: true }], { size: 8.5, color: 70, align: 'left', spaceAfter: 1 });
-  }
+  if (digest.source_url?.trim()) content.push({ text: `Source: ${String(digest.source_url).trim()}`, italics: true, fontSize: 8.5, color: '#555555', margin: [0, 0, 0, 6] });
 
   const isLawStudent = digest.template_type === 'law_student';
   const issues = digest.issues || [];
   const authorities = digest.authorities || [];
 
-  const renderIssues = (titleLabel: string) => {
+  const pushIssues = (label: string) => {
     if (hideEmpty && issues.length === 0) return;
-    drawSectionTitle(writer, titleLabel, layout.sectionTitleSize);
-    if (!issues.length) {
-      writer.writeParagraph([{ text: '[No legal issues specified]', italic: true }], { size: 9, color: 130, indent: 2, align: 'left' });
-      writer.y += 2; return;
-    }
-    issues.forEach((iss, idx) => {
-      const issueBlocks = parseBlocksFromHtml(iss.issue_text);
-      // prefix "n. " to first block text
-      if (issueBlocks.length) {
-        const first = issueBlocks[0];
-        if (first.type === 'paragraph' || first.type === 'heading') {
-          first.runs = [{ text: `${idx + 1}. `, bold: true }, ...first.runs];
-          renderBlocks(writer, [first], bodyFontSize, 0);
-          if (issueBlocks.length > 1) renderRichContent(writer, null, bodyFontSize); // noop
-          for (let k = 1; k < issueBlocks.length; k++) renderBlocks(writer, [issueBlocks[k]], bodyFontSize, 0);
+    content.push(...sectionHeading(label, layout.sectionTitleSize));
+    if (!issues.length) { content.push({ text: '[No legal issues specified]', italics: true, color: '#777777', fontSize: 9, margin: [4,0,0,2] }); }
+    else issues.forEach((iss, idx) => {
+      const blocks = parseBlocksFromHtml(iss.issue_text);
+      if (blocks.length) {
+        const first = blocks[0];
+        if (first.type === 'paragraph' || first.type === 'heading' || first.type === 'blockquote') {
+          first.runs = [{ text: `${idx + 1}. `, bold: true }, ...(first.runs || [])];
+          content.push(...blocksToContent([first, ...blocks.slice(1)], bodyFontSize));
         } else {
-          writer.writeParagraph([{ text: `${idx + 1}. `, bold: true }, ...((first as any).runs || [])], { size: bodyFontSize, indent: 2, align: 'justify', spaceAfter: 1 });
+          content.push({ text: [{ text: `${idx + 1}. `, bold: true }, ...(cleanRuns((first as any).runs || []).map(r => ({ ...r })) as any)] as any, fontSize: bodyFontSize, margin: [4,0,0,4] } as any);
+          if (blocks.length > 1) content.push(...blocksToContent(blocks.slice(1), bodyFontSize));
         }
       } else {
-        writer.writeParagraph([{ text: `${idx + 1}. [No issue text]` }], { size: bodyFontSize, indent: 2, align: 'justify', spaceAfter: 1 });
+        content.push({ text: `${idx + 1}. [No issue text]`, fontSize: bodyFontSize, margin: [4,0,0,4] });
       }
-      writer.y += 0.5;
     });
-    writer.y += layout.sectionGap;
+    content.push({ text: ' ', fontSize: 4, margin: [0,0,0, layout.sectionGap] });
   };
 
-  const renderRulings = (titleLabel: string) => {
+  const pushRulings = (label: string) => {
     if (hideEmpty && !issues.some(i => !isRichTextEmpty(i.ruling_text))) return;
-    drawSectionTitle(writer, titleLabel, layout.sectionTitleSize);
-    if (!issues.length) {
-      writer.writeParagraph([{ text: '[No ruling specified]', italic: true }], { size: 9, color: 130, indent: 2, align: 'left' });
-      writer.y += 2; return;
-    }
-    issues.forEach((iss, idx) => {
-      writer.writeParagraph([{ text: `${idx + 1}.`, bold: true }], { size: bodyFontSize, indent: 0, spaceAfter: 0.2, align: 'left' });
-      if (!isRichTextEmpty(iss.ruling_text)) renderRichContent(writer, iss.ruling_text, bodyFontSize, { indent: 5 });
-      else writer.writeParagraph([{ text: '[No ruling text]', italic: true }], { size: bodyFontSize - 0.5, color: 120, indent: 5, align: 'left' });
-      writer.y += 1;
+    content.push(...sectionHeading(label, layout.sectionTitleSize));
+    if (!issues.length) { content.push({ text: '[No ruling specified]', italics: true, color: '#777777', fontSize: 9, margin: [4,0,0,2] }); }
+    else issues.forEach((iss, idx) => {
+      content.push({ text: `${idx + 1}.`, bold: true, fontSize: bodyFontSize, margin: [0,0,0,2] });
+      if (!isRichTextEmpty(iss.ruling_text)) content.push(...richContent(iss.ruling_text, bodyFontSize, 12));
+      else content.push({ text: '[No ruling text]', italics: true, color: '#777777', fontSize: bodyFontSize - 0.5, margin: [12,0,0,2] });
+      content.push({ text: ' ', fontSize: 2, margin: [0,0,0,2] });
     });
-    writer.y += layout.sectionGap;
+    content.push({ text: ' ', fontSize: 4, margin: [0,0,0, layout.sectionGap] });
   };
 
   if (isLawStudent) {
-    const titleCitation = [
-      digest.case_title ? `Complete Case Title: ${digest.case_title}` : '',
-      digest.gr_number ? `G.R. No.: ${digest.gr_number}` : '',
-      digest.decision_date ? `Date of Promulgation: ${formatDate(digest.decision_date)}` : '',
-      digest.ponente ? `Ponente: ${digest.ponente}` : '',
-    ].filter(Boolean).join('\n');
-    renderSection(writer, 'I. Title and Citation', `<p>${titleCitation.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/\n/g,'<br/>')}</p>`, bodyFontSize, layout.sectionTitleSize, hideEmpty, layout.sectionGap);
-    renderSection(writer, 'II. Facts of the Case', digest.facts, bodyFontSize, layout.sectionTitleSize, hideEmpty, layout.sectionGap);
-    renderSection(writer, 'III. Procedural History', digest.procedural_history, bodyFontSize, layout.sectionTitleSize, hideEmpty, layout.sectionGap);
-    renderSection(writer, 'IV. Arguments / Contentions of the Parties', digest.arguments_contentions, bodyFontSize, layout.sectionTitleSize, hideEmpty, layout.sectionGap);
-    renderIssues('V. Issues');
-    renderRulings('VI. Ruling');
-    renderSection(writer, 'VII. Ratio Decidendi / Legal Doctrines', digest.ratio_decidendi, bodyFontSize, layout.sectionTitleSize, hideEmpty, layout.sectionGap);
-    if (!hideEmpty || !isRichTextEmpty(digest.disposition)) renderSection(writer, 'Disposition / Fallo', digest.disposition, bodyFontSize, layout.sectionTitleSize, hideEmpty, layout.sectionGap);
+    const titleCitation = [digest.case_title ? `Complete Case Title: ${digest.case_title}` : '', digest.gr_number ? `G.R. No.: ${digest.gr_number}` : '', digest.decision_date ? `Date of Promulgation: ${formatDate(digest.decision_date)}` : '', digest.ponente ? `Ponente: ${digest.ponente}` : ''].filter(Boolean).join('\n');
+    content.push(...sectionBlock('I. Title and Citation', `<p>${titleCitation.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/\n/g,'<br/>')}</p>`, bodyFontSize, layout.sectionTitleSize, hideEmpty, layout.sectionGap));
+    content.push(...sectionBlock('II. Facts of the Case', digest.facts, bodyFontSize, layout.sectionTitleSize, hideEmpty, layout.sectionGap));
+    content.push(...sectionBlock('III. Procedural History', digest.procedural_history, bodyFontSize, layout.sectionTitleSize, hideEmpty, layout.sectionGap));
+    content.push(...sectionBlock('IV. Arguments / Contentions of the Parties', digest.arguments_contentions, bodyFontSize, layout.sectionTitleSize, hideEmpty, layout.sectionGap));
+    pushIssues('V. Issues');
+    pushRulings('VI. Ruling');
+    content.push(...sectionBlock('VII. Ratio Decidendi / Legal Doctrines', digest.ratio_decidendi, bodyFontSize, layout.sectionTitleSize, hideEmpty, layout.sectionGap));
+    if (!hideEmpty || !isRichTextEmpty(digest.disposition)) content.push(...sectionBlock('Disposition / Fallo', digest.disposition, bodyFontSize, layout.sectionTitleSize, hideEmpty, layout.sectionGap));
   } else {
-    renderSection(writer, 'I. Statement of Facts', digest.facts, bodyFontSize, layout.sectionTitleSize, hideEmpty, layout.sectionGap);
-    if (!hideEmpty || !isRichTextEmpty(digest.procedural_history)) renderSection(writer, 'II. Procedural History', digest.procedural_history, bodyFontSize, layout.sectionTitleSize, hideEmpty, layout.sectionGap);
+    content.push(...sectionBlock('I. Statement of Facts', digest.facts, bodyFontSize, layout.sectionTitleSize, hideEmpty, layout.sectionGap));
+    if (!hideEmpty || !isRichTextEmpty(digest.procedural_history)) content.push(...sectionBlock('II. Procedural History', digest.procedural_history, bodyFontSize, layout.sectionTitleSize, hideEmpty, layout.sectionGap));
     const hasPH = !isRichTextEmpty(digest.procedural_history);
     const issueTitle = hasPH ? 'III. Issues & Ruling' : 'II. Issues & Ruling';
     if (!hideEmpty || issues.length > 0) {
-      drawSectionTitle(writer, issueTitle, layout.sectionTitleSize);
-      if (!issues.length) {
-        writer.writeParagraph([{ text: '[No legal issues specified]', italic: true }], { size: 9, color: 130, indent: 2, align: 'left' });
-      } else {
-        issues.forEach((iss, idx) => {
-          writer.ensureSpace(10);
-          const issueRuns = cleanRuns(parseInline(new DOMParser().parseFromString(`<div>${iss.issue_text || ''}</div>`, 'text/html').body, {}));
-          writer.writeParagraph([{ text: `ISSUE ${idx + 1}: `, bold: true }, ...(issueRuns.length ? issueRuns : [{ text: '[No issue text]', italic: true }])], { size: 9.5, align: 'justify', indent: 2, spaceAfter: 0.8 });
-          writer.writeParagraph([{ text: 'RULING:', bold: true }], { size: 8.5, align: 'left', indent: 6, spaceAfter: 0.2, color: 60 });
-          if (!isRichTextEmpty(iss.ruling_text)) renderRichContent(writer, iss.ruling_text, bodyFontSize, { indent: 6 });
-          else writer.writeParagraph([{ text: '[No ruling text]', italic: true }], { size: 9, color: 120, indent: 6, align: 'left' });
-          writer.y += 1.5;
-        });
-      }
-      writer.y += layout.sectionGap;
+      content.push(...sectionHeading(issueTitle, layout.sectionTitleSize));
+      if (!issues.length) content.push({ text: '[No legal issues specified]', italics: true, color: '#777777', fontSize: 9, margin: [4,0,0,2] });
+      else issues.forEach((iss, idx) => {
+        const issueRuns = cleanRuns(parseInline(new DOMParser().parseFromString(`<div>${iss.issue_text || ''}</div>`, 'text/html').body, {}));
+        content.push({ text: [{ text: `ISSUE ${idx + 1}: `, bold: true }, ...(issueRuns.length ? (runsToPdfText(issueRuns) as any).text ? (runsToPdfText(issueRuns) as any).text : [runsToPdfText(issueRuns) as any] : [{ text: '[No issue text]', italics: true }])] as any, fontSize: 9.5, margin: [4,0,0,2], alignment: 'justify' } as any);
+        content.push({ text: 'RULING:', bold: true, fontSize: 8.5, color: '#555555', margin: [14,0,0,2] });
+        if (!isRichTextEmpty(iss.ruling_text)) content.push(...richContent(iss.ruling_text, bodyFontSize, 14));
+        else content.push({ text: '[No ruling text]', italics: true, color: '#777777', fontSize: 9, margin: [14,0,0,2] });
+        content.push({ text: ' ', fontSize: 2, margin: [0,0,0,4] });
+      });
+      content.push({ text: ' ', fontSize: 4, margin: [0,0,0, layout.sectionGap] });
     }
-    if (!hideEmpty || !isRichTextEmpty(digest.ratio_decidendi)) renderSection(writer, 'Ratio Decidendi (Legal Reasoning)', digest.ratio_decidendi, bodyFontSize, layout.sectionTitleSize, hideEmpty, layout.sectionGap);
-    if (!hideEmpty || !isRichTextEmpty(digest.doctrine)) renderSection(writer, 'Legal Doctrine / Syllabi', digest.doctrine, bodyFontSize, layout.sectionTitleSize, hideEmpty, layout.sectionGap);
-    if (!hideEmpty || !isRichTextEmpty(digest.application_analysis)) renderSection(writer, 'Application & Legal Analysis', digest.application_analysis, bodyFontSize, layout.sectionTitleSize, hideEmpty, layout.sectionGap);
-    if (!hideEmpty || !isRichTextEmpty(digest.disposition)) renderSection(writer, 'Final Court Disposition', digest.disposition, bodyFontSize, layout.sectionTitleSize, hideEmpty, layout.sectionGap);
+    if (!hideEmpty || !isRichTextEmpty(digest.ratio_decidendi)) content.push(...sectionBlock('Ratio Decidendi (Legal Reasoning)', digest.ratio_decidendi, bodyFontSize, layout.sectionTitleSize, hideEmpty, layout.sectionGap));
+    if (!hideEmpty || !isRichTextEmpty(digest.doctrine)) content.push(...sectionBlock('Legal Doctrine / Syllabi', digest.doctrine, bodyFontSize, layout.sectionTitleSize, hideEmpty, layout.sectionGap));
+    if (!hideEmpty || !isRichTextEmpty(digest.application_analysis)) content.push(...sectionBlock('Application & Legal Analysis', digest.application_analysis, bodyFontSize, layout.sectionTitleSize, hideEmpty, layout.sectionGap));
+    if (!hideEmpty || !isRichTextEmpty(digest.disposition)) content.push(...sectionBlock('Final Court Disposition', digest.disposition, bodyFontSize, layout.sectionTitleSize, hideEmpty, layout.sectionGap));
   }
 
   // Authorities
   if (!hideEmpty || authorities.length > 0) {
-    drawSectionTitle(writer, 'LEGAL BASIS / AUTHORITIES CITED', layout.sectionTitleSize);
+    content.push(...sectionHeading('LEGAL BASIS / AUTHORITIES CITED', layout.sectionTitleSize));
     if (authorities.length) {
       authorities.forEach((a, i) => {
-        writer.ensureSpace(8);
         const head = [a.authority_title || 'Untitled authority', a.citation ? `- ${a.citation}` : '', a.authority_type ? `(${a.authority_type})` : ''].filter(Boolean).join(' ');
-        writer.writeParagraph([{ text: `${i + 1}. ${head}` }], { size: 9.5, indent: 2, align: 'left', spaceAfter: 0.4 });
-        if (!isRichTextEmpty(a.relevant_provision)) renderRichContent(writer, a.relevant_provision, 9.2, { indent: 7 });
-        if (a.notes?.trim()) writer.writeParagraph([{ text: `Note: ${String(a.notes).trim()}`, italic: true }], { size: 9, indent: 7, color: 70, spaceAfter: 0.5, align: 'left' });
-        writer.y += 0.8;
+        content.push({ text: `${i + 1}. ${head}`, fontSize: 9.5, margin: [4, 0, 0, 2] });
+        if (!isRichTextEmpty(a.relevant_provision)) content.push(...richContent(a.relevant_provision, 9.2, 14));
+        if (a.notes?.trim()) content.push({ text: `Note: ${String(a.notes).trim()}`, italics: true, fontSize: 9, color: '#555555', margin: [14, 0, 0, 2] });
+        content.push({ text: ' ', fontSize: 2, margin: [0,0,0,2] });
       });
     } else {
-      writer.writeParagraph([{ text: 'No entry provided.', italic: true }], { size: 9.5, color: 110, indent: 2, align: 'left' });
+      content.push({ text: 'No entry provided.', italics: true, color: '#777777', fontSize: 9.5, margin: [4,0,0,2] });
     }
-    writer.y += 2;
+    content.push({ text: ' ', fontSize: 4, margin: [0,0,0, layout.sectionGap] });
   }
 
   // Personal notes
   if (profile?.include_personal_notes !== false && !isRichTextEmpty(digest.personal_notes)) {
-    writer.ensureSpace(18);
     const noteBlocks = parseBlocksFromHtml(digest.personal_notes);
-    // compute approximate box height
-    // simple approach: render into a temp measurement by simulating? Easier: draw title then content inside a light box by drawing box after measuring y delta.
-    const startY = writer.y - 3;
-    const startPage = writer.pdf.getNumberOfPages();
-    const boxX = writer.marginX;
-    const boxW = writer.contentWidth;
-    // Draw box background for first page region (simplified: draw border around content area used)
-    writer.setFont('bold', 9, 30);
-    writer.pdf.text('PERSONAL NOTES / EXAM REMINDERS', writer.marginX + 3, writer.y + 1.5);
-    writer.y += 6.5;
-    writer.setFont('normal', 9, 0);
-    const beforeY = writer.y;
-    renderBlocks(writer, noteBlocks, 9, 0);
-    const endY = writer.y;
-    // draw a rect on the pages used (best-effort: if same page)
-    if (writer.pdf.getNumberOfPages() === startPage) {
-      writer.pdf.setDrawColor(190); writer.pdf.setFillColor(252, 252, 250);
-      // redraw border behind not possible; draw outline
-      writer.pdf.setDrawColor(190);
-      writer.pdf.rect(boxX, startY, boxW, (endY - startY) + 3);
-    }
-    writer.y += 2;
+    content.push({
+      table: { widths: ['*'], body: [[{ stack: [{ text: 'PERSONAL NOTES / EXAM REMINDERS', bold: true, fontSize: 9, margin: [0,0,0,4], color: '#333333' }, ...blocksToContent(noteBlocks, 9)] as any, margin: [4,4,4,4] }]] },
+      layout: { hLineWidth: () => 0.5, vLineWidth: () => 0.5, hLineColor: () => '#bbbbbb', vLineColor: () => '#bbbbbb', fillColor: () => '#fcfcfa' },
+      margin: [0, 2, 0, 6],
+    } as any);
   }
 
   // End mark
-  writer.ensureSpace(12);
-  writer.pdf.setDrawColor(120); writer.pdf.setLineWidth(0.2);
-  writer.pdf.line(writer.marginX, writer.y, writer.pageWidth - writer.marginX, writer.y); writer.y += 4;
-  writer.setFont('normal', 8, 90);
-  writer.pdf.text('Prepared using LexStudious PH', writer.marginX, writer.y);
-  writer.pdf.text(`Date generated: ${new Date().toLocaleDateString(undefined,{year:'numeric',month:'long',day:'numeric'})}`, writer.pageWidth - writer.marginX, writer.y, { align: 'right' });
+  content.push({ canvas: [{ type: 'line', x1: 0, y1: 0, x2: 515, y2: 0, lineWidth: 0.4, lineColor: '#888888' }], margin: [0, 6, 0, 4] });
+  content.push({ columns: [{ text: 'Prepared using LexStudious PH', fontSize: 8, color: '#666666' }, { text: `Date generated: ${new Date().toLocaleDateString(undefined,{year:'numeric',month:'long',day:'numeric'})}`, fontSize: 8, color: '#666666', alignment: 'right' }] });
 
-  const total = writer.pdf.getNumberOfPages();
-  for (let i = 1; i <= total; i++) { writer.pdf.setPage(i); drawHeaderFooter(writer, { title: docTitle, grNumber: digest.gr_number || null, footerLabel: 'LexStudious PH  |  Case Digest' }, i, total); }
-  writer.pdf.save(fileName);
+  const doc: TDocumentDefinitions = {
+    pageSize: PAGE_SIZES[paperSize] || 'A4',
+    pageMargins: PAGE_MARGINS,
+    defaultStyle: { font: useUnicode ? 'NotoSans' : 'Roboto', fontSize: bodyFontSize, lineHeight: 1.25, color: '#111111' },
+    info: { title: docTitle, author: 'LexStudious PH', subject: 'Case Digest', creator: 'LexStudious PH' },
+    footer: (currentPage: number, pageCount: number) => ({
+      margin: [72, 10, 72, 0],
+      columns: [
+        { text: 'LexStudious PH  |  Case Digest', fontSize: 8, color: '#666666' },
+        { text: `Page ${currentPage} of ${pageCount}`, fontSize: 8, color: '#666666', alignment: 'right' },
+      ],
+    }),
+    header: (currentPage: number) => currentPage > 1 ? ({
+      margin: [72, 28, 72, 0],
+      stack: [
+        { columns: [{ text: docTitle.toUpperCase(), fontSize: 8, color: '#666666' }, { text: (digest.gr_number || '').trim(), fontSize: 8, color: '#666666', alignment: 'right' }] },
+        { canvas: [{ type: 'line', x1: 0, y1: 0, x2: 515, y2: 0, lineWidth: 0.4, lineColor: '#aaaaaa' }], margin: [0, 2, 0, 0] } as any,
+      ],
+    }) : ({ text: '', margin: [0, 0, 0, 0] }),
+    content,
+  };
+
+  pdfMake.createPdf(doc).download(fileName);
 }
