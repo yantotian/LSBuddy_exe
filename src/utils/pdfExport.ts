@@ -41,46 +41,40 @@ const FONT_FILES = {
 } as const;
 
 let fontsReady: Promise<void> | null = null;
-
-function arrayBufferToBase64(buffer: ArrayBuffer): string {
-  const bytes = new Uint8Array(buffer);
-  const chunk = 0x8000;
-  let binary = '';
-  for (let i = 0; i < bytes.length; i += chunk) binary += String.fromCharCode(...bytes.subarray(i, i + chunk));
-  return btoa(binary);
-}
+const fontData: Partial<Record<keyof typeof FONT_FILES, ArrayBuffer>> = {};
 
 async function ensureFonts(): Promise<void> {
   if (!fontsReady) {
     fontsReady = (async () => {
-      const vfs: Record<string, string> = (pdfMake as any).vfs || {};
-      await Promise.all((Object.entries(FONT_FILES) as [string, string][]).map(async ([, file]) => {
-        if (vfs[file]) return;
+      await Promise.all((Object.entries(FONT_FILES) as [keyof typeof FONT_FILES, string][]).map(async ([key, file]) => {
+        if (fontData[key]) return;
         try {
           const url = `${(import.meta as any).env?.BASE_URL || '/'}fonts/${file}`;
           const res = await fetch(url);
           if (!res.ok) return;
-          vfs[file] = arrayBufferToBase64(await res.arrayBuffer());
+          fontData[key] = await res.arrayBuffer();
         } catch { /* use default Roboto fallback if unavailable */ }
       }));
-      (pdfMake as any).vfs = vfs;
-      (pdfMake as any).fonts = {
-        ...(pdfMake as any).fonts,
-        NotoSans: {
-          normal: FONT_FILES.normal,
-          bold: FONT_FILES.bold,
-          italics: FONT_FILES.italics,
-          bolditalics: FONT_FILES.bolditalics,
-        },
-      };
+
+      const hasAll = !!(fontData.normal && fontData.bold && fontData.italics && fontData.bolditalics);
+      if (hasAll) {
+        (pdfMake as any).fonts = {
+          ...(pdfMake as any).fonts,
+          NotoSans: {
+            normal: fontData.normal,
+            bold: fontData.bold,
+            italics: fontData.italics,
+            bolditalics: fontData.bolditalics,
+          },
+        };
+      }
     })();
   }
   await fontsReady;
 }
 
 function hasUnicodeFont(): boolean {
-  const vfs = (pdfMake as any).vfs || {};
-  return !!(vfs[FONT_FILES.normal] && vfs[FONT_FILES.bold]);
+  return !!(fontData.normal && fontData.bold && fontData.italics && fontData.bolditalics);
 }
 
 function decodeEntities(text: string): string {
