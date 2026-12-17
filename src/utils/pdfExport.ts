@@ -391,7 +391,7 @@ export async function exportDigestToPDF(
   const doc: TDocumentDefinitions = {
     pageSize: PAGE_SIZES[paperSize] || 'A4',
     pageMargins: PAGE_MARGINS,
-    defaultStyle: { font: useUnicode ? 'NotoSans' : 'Roboto', fontSize: 10.5, lineHeight: 1.25, color: '#111111' },
+    defaultStyle: { ...(useUnicode ? { font: 'NotoSans' } : {}), fontSize: 10.5, lineHeight: 1.25, color: '#111111' } as any,
     info: { title: docTitle, author, subject, creator: author },
     footer: (currentPage: number, pageCount: number) => ({
       margin: [72, 10, 72, 0],
@@ -410,25 +410,52 @@ export async function exportDigestToPDF(
     content,
   };
 
-  const pdf = pdfMake.createPdf(doc as any);
-  await new Promise<void>((resolve, reject) => {
+  const pdf = (pdfMake as any).createPdf(doc as any);
+  if (!pdf) throw new Error('PDF generator failed to initialize.');
+
+  // Prefer pdfmake's built-in download (handles browser quirks). pdfmake 0.3.x returns a Promise.
+  if (typeof pdf.download === 'function') {
+    const r = pdf.download(fileName);
+    if (r && typeof (r as any).then === 'function') await r;
+    return;
+  }
+
+  // Fallback: obtain Blob (supports pdfmake 0.3.x Promise API and 0.2.x callback API).
+  const blob: Blob = await new Promise<Blob>((resolve, reject) => {
     try {
-      pdf.getBlob((blob: Blob) => {
-        try {
-          const url = URL.createObjectURL(blob);
-          const a = document.createElement('a');
-          a.href = url;
-          a.download = fileName;
-          a.style.display = 'none';
-          document.body.appendChild(a);
-          a.click();
-          a.remove();
-          setTimeout(() => URL.revokeObjectURL(url), 1000);
-          resolve();
-        } catch (e) { reject(e); }
-      });
-    } catch (e) { reject(e); }
+      if (typeof pdf.getBlob === 'function') {
+        if (pdf.getBlob.length === 0) {
+          Promise.resolve(pdf.getBlob()).then(resolve, reject);
+        } else {
+          pdf.getBlob((b: Blob) => resolve(b));
+        }
+        return;
+      }
+      if (typeof pdf.getBuffer === 'function') {
+        const toBlob = (buf: ArrayBuffer) => new Blob([buf], { type: 'application/pdf' });
+        if (pdf.getBuffer.length === 0) {
+          Promise.resolve(pdf.getBuffer()).then((buf: ArrayBuffer) => resolve(toBlob(buf)), reject);
+        } else {
+          pdf.getBuffer((buf: ArrayBuffer) => resolve(toBlob(buf)));
+        }
+        return;
+      }
+      reject(new Error('PDF generation is not supported in this environment.'));
+    } catch (e) {
+      reject(e);
+    }
   });
+
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = fileName;
+  a.rel = 'noopener';
+  a.style.display = 'none';
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1500);
 }
 
 
@@ -679,7 +706,7 @@ export async function exportCaseDigestToPDF(
   const doc: TDocumentDefinitions = {
     pageSize: PAGE_SIZES[paperSize] || 'A4',
     pageMargins: PAGE_MARGINS,
-    defaultStyle: { font: useUnicode ? 'NotoSans' : 'Roboto', fontSize: bodyFontSize, lineHeight: 1.25, color: '#111111' },
+    defaultStyle: { ...(useUnicode ? { font: 'NotoSans' } : {}), fontSize: bodyFontSize, lineHeight: 1.25, color: '#111111' } as any,
     info: { title: docTitle, author: 'LexStudious PH', subject: 'Case Digest', creator: 'LexStudious PH' },
     footer: (currentPage: number, pageCount: number) => ({
       margin: [72, 10, 72, 0],
@@ -698,23 +725,50 @@ export async function exportCaseDigestToPDF(
     content,
   };
 
-  const pdf = pdfMake.createPdf(doc as any);
-  await new Promise<void>((resolve, reject) => {
+  const pdf = (pdfMake as any).createPdf(doc as any);
+  if (!pdf) throw new Error('PDF generator failed to initialize.');
+
+  // Prefer pdfmake's built-in download (handles browser quirks). pdfmake 0.3.x returns a Promise.
+  if (typeof pdf.download === 'function') {
+    const r = pdf.download(fileName);
+    if (r && typeof (r as any).then === 'function') await r;
+    return;
+  }
+
+  // Fallback: obtain Blob (supports pdfmake 0.3.x Promise API and 0.2.x callback API).
+  const blob: Blob = await new Promise<Blob>((resolve, reject) => {
     try {
-      pdf.getBlob((blob: Blob) => {
-        try {
-          const url = URL.createObjectURL(blob);
-          const a = document.createElement('a');
-          a.href = url;
-          a.download = fileName;
-          a.style.display = 'none';
-          document.body.appendChild(a);
-          a.click();
-          a.remove();
-          setTimeout(() => URL.revokeObjectURL(url), 1000);
-          resolve();
-        } catch (e) { reject(e); }
-      });
-    } catch (e) { reject(e); }
+      if (typeof pdf.getBlob === 'function') {
+        if (pdf.getBlob.length === 0) {
+          Promise.resolve(pdf.getBlob()).then(resolve, reject);
+        } else {
+          pdf.getBlob((b: Blob) => resolve(b));
+        }
+        return;
+      }
+      if (typeof pdf.getBuffer === 'function') {
+        const toBlob = (buf: ArrayBuffer) => new Blob([buf], { type: 'application/pdf' });
+        if (pdf.getBuffer.length === 0) {
+          Promise.resolve(pdf.getBuffer()).then((buf: ArrayBuffer) => resolve(toBlob(buf)), reject);
+        } else {
+          pdf.getBuffer((buf: ArrayBuffer) => resolve(toBlob(buf)));
+        }
+        return;
+      }
+      reject(new Error('PDF generation is not supported in this environment.'));
+    } catch (e) {
+      reject(e);
+    }
   });
+
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = fileName;
+  a.rel = 'noopener';
+  a.style.display = 'none';
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1500);
 }
