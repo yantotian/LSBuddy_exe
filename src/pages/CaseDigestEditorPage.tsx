@@ -31,7 +31,7 @@ import type {
   Subject,
   TemplateType,
 } from '@/types/database';
-import { exportDigestToPDF, sanitizeFileName, triggerBrowserPrint } from '@/utils/pdfExport';
+import { exportCaseDigestToPDF, sanitizeFileName, triggerBrowserPrint } from '@/utils/pdfExport';
 import { isRichTextEmpty, normalizeRichText } from '@/utils/richText';
 import { isSafeUrl } from '@/utils/safeUrl';
 
@@ -464,11 +464,38 @@ export default function CaseDigestEditorPage() {
     try {
       const fileName = sanitizeFileName(caseTitle, grNumber, 'Case_Digest');
       const paperSize = (profile?.preferred_paper_size as 'A4' | 'Letter' | 'Legal') || 'A4';
-      await exportDigestToPDF(
-        'digest-printable-document',
+      await exportCaseDigestToPDF(
+        {
+          case_title: caseTitle,
+          petitioner,
+          respondent,
+          gr_number: grNumber,
+          decision_date: decisionDate,
+          ponente,
+          area_of_law: areaOfLaw,
+          related_subject: relatedSubject,
+          source_url: sourceUrl,
+          facts,
+          procedural_history: proceduralHistory,
+          arguments_contentions: argumentsContentions,
+          ratio_decidendi: ratioDecidendi,
+          doctrine,
+          application_analysis: applicationAnalysis,
+          disposition,
+          personal_notes: personalNotes,
+          template_type: templateType,
+          issues: issues.map((i) => ({ issue_text: i.issue_text, ruling_text: i.ruling_text })),
+          authorities: authorities.map((a) => ({
+            authority_title: a.authority_title,
+            citation: a.citation,
+            authority_type: a.authority_type,
+            relevant_provision: a.relevant_provision,
+            notes: a.notes,
+          })),
+        },
         fileName,
         paperSize,
-        { title: caseTitle, grNumber, subject: 'Case Digest', footerLabel: 'LexStudious PH | Case Digest', notFoundMessage: 'Digest preview element not found for PDF export', emptyMessage: 'The digest document is empty' }
+        profile as any
       );
       toast.success(`Exported ${fileName} successfully`);
     } catch (err: any) {

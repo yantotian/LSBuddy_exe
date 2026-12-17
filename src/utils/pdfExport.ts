@@ -482,3 +482,383 @@ export function triggerBrowserPrint(elementId?: string): void {
     printWindow.onload = () => setTimeout(doPrint, 300);
   }
 }
+export interface CaseDigestPdfData {
+  case_title?: string | null;
+  gr_number?: string | null;
+  decision_date?: string | null;
+  ponente?: string | null;
+  petitioner?: string | null;
+  respondent?: string | null;
+  area_of_law?: string | null;
+  related_subject?: string | null;
+  source_url?: string | null;
+  facts?: string | null;
+  procedural_history?: string | null;
+  arguments_contentions?: string | null;
+  ratio_decidendi?: string | null;
+  doctrine?: string | null;
+  application_analysis?: string | null;
+  disposition?: string | null;
+  personal_notes?: string | null;
+  template_type?: string | null;
+  issues?: Array<{ issue_text?: string | null; ruling_text?: string | null }>;
+  authorities?: Array<{
+    authority_title?: string | null;
+    citation?: string | null;
+    authority_type?: string | null;
+    relevant_provision?: string | null;
+    notes?: string | null;
+  }>;
+}
+
+interface DigestPdfProfile {
+  preferred_paper_size?: string | null;
+  preferred_font?: string | null;
+  preferred_font_size?: string | null;
+  preferred_line_spacing?: string | null;
+  hide_empty_sections?: boolean | null;
+  include_personal_notes?: boolean | null;
+}
+
+type PdfBlock =
+  | { type: 'paragraph'; text: string; indent?: number; italic?: boolean; bold?: boolean; prefix?: string }
+  | { type: 'bullet'; text: string; indent?: number }
+  | { type: 'numbered'; text: string; indent?: number; index: number }
+  | { type: 'spacer'; size?: number };
+
+function decodeHtmlEntities(text: string): string {
+  return text
+    .replace(/&nbsp;/g, ' ')
+    .replace(/&amp;/g, '&')
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;/g, "'")
+    .replace(/&mdash;/g, '—')
+    .replace(/&bull;/g, '•');
+}
+
+function htmlToBlocks(html?: string | null): PdfBlock[] {
+  if (!html || !String(html).trim()) return [];
+  const raw = String(html).trim();
+  if (!/<[a-z][\s\S]*>/i.test(raw)) {
+    return raw.split(/\n+/).map((t) => t.trim()).filter(Boolean).map((text) => ({ type: 'paragraph', text }));
+  }
+  const normalized = raw
+    .replace(/<br\s*\/?>/gi, '\n')
+    .replace(/<\/(p|div|h1|h2|h3|h4|h5|h6|blockquote|pre|li)>/gi, '</$1>\n')
+    .replace(/<li[^>]*>/gi, '<li>');
+  const blocks: PdfBlock[] = [];
+  const lines = normalized
+    .split(/\n+/)
+    .map((l) => l.trim())
+    .filter(Boolean);
+  let olIndex = 0;
+  for (const line of lines) {
+    const isLi = /^<li>/i.test(line) || /<li>/i.test(line);
+    const isOlContext = /data-list="ordered"|class="[^"]*ql-ordered[^"]*"/i.test(line);
+    let text = line
+      .replace(/<li[^>]*>/gi, '')
+      .replace(/<\/li>/gi, '')
+      .replace(/<[^>]+>/g, '')
+      ;
+    text = decodeHtmlEntities(text).replace(/\s+/g, ' ').trim();
+    if (!text) continue;
+    if (isLi) {
+      if (isOlContext) {
+        olIndex += 1;
+        blocks.push({ type: 'numbered', text, index: olIndex });
+      } else {
+        olIndex = 0;
+        blocks.push({ type: 'bullet', text });
+      }
+    } else {
+      olIndex = 0;
+      blocks.push({ type: 'paragraph', text });
+    }
+  }
+  return blocks.length ? blocks : [];
+}
+
+function hasRichContent(val?: string | null): boolean {
+  if (!val) return false;
+  const t = decodeHtmlEntities(String(val).replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ')).trim();
+  return t.length > 0;
+}
+function pushWrappedBlocks(blocks: PdfBlock[], text?: string | null) {
+  blocks.push(...htmlToBlocks(text));
+}
+
+function formatDate(value?: string | null): string {
+  if (!value) return '';
+  const d = new Date(value);
+  if (Number.isNaN(d.getTime())) return String(value);
+  return d.toLocaleDateString(undefined, { month: 'long', day: 'numeric', year: 'numeric' });
+}
+
+export async function exportCaseDigestToPDF(
+  digest: CaseDigestPdfData,
+  fileName: string,
+  paperSize: 'A4' | 'Letter' | 'Legal' = 'A4',
+  profile?: DigestPdfProfile | null
+): Promise<void> {
+  const [pageWidth, pageHeight] = PAGE_FORMATS[paperSize] || PAGE_FORMATS.A4;
+  const marginX = PAGE_MARGIN_X_MM;
+  const marginTop = PAGE_MARGIN_Y_MM + 6;
+  const marginBottom = PAGE_MARGIN_Y_MM + 8;
+  const contentWidth = pageWidth - marginX * 2;
+  const lineHeight = 1.45;
+  const bodyFontSize = Math.max(10, Math.min(13, parseFloat(profile?.preferred_font_size || '11') || 11));
+  const bodyLineMm = (bodyFontSize * 0.3528) * lineHeight;
+  const font = (profile?.preferred_font || '').toLowerCase().includes('arial') ? 'helvetica'
+    : (profile?.preferred_font || '').toLowerCase().includes('times') ? 'times'
+    : (profile?.preferred_font || '').toLowerCase().includes('garamond') ? 'times'
+    : (profile?.preferred_font || '').toLowerCase().includes('georgia') ? 'times'
+    : 'times';
+
+  const pdf = new jsPDF({ orientation: 'portrait', unit: 'mm', format: [pageWidth, pageHeight], compress: true });
+  pdf.setProperties({
+    title: digest.case_title || 'Case Digest',
+    subject: 'Case Digest',
+    author: 'LexStudious PH',
+    creator: 'LexStudious PH',
+  });
+
+  let y = marginTop;
+
+  const drawHeaderFooter = (pageNumber: number, total: number) => {
+    pdf.setFont(font, 'normal');
+    pdf.setFontSize(HEADER_FONT_SIZE);
+    pdf.setTextColor(90);
+    if (pageNumber > 1) {
+      const title = truncateText(pdf, digest.case_title?.trim() || 'Case Digest', contentWidth - 50);
+      if (title) pdf.text(title, marginX, PAGE_MARGIN_Y_MM - 2.5);
+      if (digest.gr_number?.trim()) pdf.text(digest.gr_number.trim(), pageWidth - marginX, PAGE_MARGIN_Y_MM - 2.5, { align: 'right' });
+      pdf.setDrawColor(180); pdf.setLineWidth(0.2); pdf.line(marginX, PAGE_MARGIN_Y_MM, pageWidth - marginX, PAGE_MARGIN_Y_MM);
+    }
+    pdf.setDrawColor(180); pdf.setLineWidth(0.2); pdf.line(marginX, pageHeight - PAGE_MARGIN_Y_MM + 1.5, pageWidth - marginX, pageHeight - PAGE_MARGIN_Y_MM + 1.5);
+    pdf.setFontSize(FOOTER_FONT_SIZE);
+    pdf.text('LexStudious PH | Case Digest', marginX, pageHeight - PAGE_MARGIN_Y_MM + 5.5);
+    pdf.text(`Page ${pageNumber} of ${total}`, pageWidth - marginX, pageHeight - PAGE_MARGIN_Y_MM + 5.5, { align: 'right' });
+    pdf.setTextColor(0);
+  };
+
+  const ensureSpace = (needed: number) => {
+    if (y + needed <= pageHeight - marginBottom) return;
+    pdf.addPage();
+    y = marginTop;
+  };
+
+  const writeLines = (text: string, opts?: { size?: number; bold?: boolean; italic?: boolean; indent?: number; align?: 'left' | 'center' | 'justify' | 'right'; color?: number; extraGap?: number; lineHeightMult?: number; }) => {
+    const size = opts?.size ?? bodyFontSize;
+    const indent = opts?.indent ?? 0;
+    const maxWidth = contentWidth - indent;
+    pdf.setFont(font, opts?.bold && opts?.italic ? 'bolditalic' : opts?.bold ? 'bold' : opts?.italic ? 'italic' : 'normal');
+    pdf.setFontSize(size);
+    pdf.setTextColor(opts?.color ?? 0);
+    const lh = (size * 0.3528) * (opts?.lineHeightMult ?? lineHeight);
+    const paragraphs = String(text).split(/\n/);
+    for (const para of paragraphs) {
+      const words = para.trim().split(/\s+/).filter(Boolean);
+      if (words.length === 0) { y += lh * 0.6; continue; }
+      const lines: string[] = [];
+      let line = '';
+      for (const w of words) {
+        const test = line ? `${line} ${w}` : w;
+        if (pdf.getTextWidth(test) > maxWidth && line) { lines.push(line); line = w; }
+        else line = test;
+      }
+      if (line) lines.push(line);
+      for (let i = 0; i < lines.length; i++) {
+        ensureSpace(lh + 1);
+        const l = lines[i];
+        if (opts?.align === 'center') pdf.text(l, pageWidth / 2, y, { align: 'center' });
+        else if (opts?.align === 'right') pdf.text(l, pageWidth - marginX, y, { align: 'right' });
+        else if (opts?.align === 'justify' && i < lines.length - 1 && l.includes(' ')) {
+          // simple justify
+          const wordsIn = l.split(' ');
+          const gaps = wordsIn.length - 1;
+          const base = wordsIn.join(' ');
+          const extra = (maxWidth - pdf.getTextWidth(base)) / Math.max(gaps, 1);
+          let x = marginX + indent;
+          for (let wi = 0; wi < wordsIn.length; wi++) {
+            pdf.text(wordsIn[wi], x, y);
+            if (wi < gaps) x += pdf.getTextWidth(wordsIn[wi] + ' ') + extra;
+          }
+        } else {
+          pdf.text(l, marginX + indent, y);
+        }
+        y += lh;
+      }
+      y += (opts?.extraGap ?? 0);
+    }
+  };
+
+  const drawRule = () => {
+    ensureSpace(3);
+    pdf.setDrawColor(0); pdf.setLineWidth(0.3); pdf.line(marginX, y - 1.5, pageWidth - marginX, y - 1.5);
+    y += 2;
+  };
+
+  const section = (title: string, content?: string | null) => {
+    const hide = !!profile?.hide_empty_sections;
+    if (hide && !hasRichContent(content)) return;
+    ensureSpace(12);
+    pdf.setFont(font, 'bold'); pdf.setFontSize(11); pdf.setTextColor(0);
+    pdf.text(title.toUpperCase(), marginX, y);
+    y += 1.5;
+    pdf.setDrawColor(80); pdf.setLineWidth(0.2); pdf.line(marginX, y, pageWidth - marginX, y);
+    y += 5;
+    if (!hasRichContent(content)) {
+      writeLines('[Section unpopulated]', { size: 9, italic: true, color: 130 });
+      y += 2;
+      return;
+    }
+    for (const b of htmlToBlocks(content)) {
+      if (b.type === 'bullet') writeLines(`• ${b.text}`, { indent: 4, align: 'justify', extraGap: 0.8 });
+      else if (b.type === 'numbered') writeLines(`${b.index}. ${b.text}`, { indent: 4, align: 'justify', extraGap: 0.8 });
+      else writeLines(b.text, { align: 'justify', extraGap: 1.2 });
+    }
+    y += 2;
+  };
+
+  // Masthead
+  pdf.setFont(font, 'normal'); pdf.setFontSize(8); pdf.setTextColor(90);
+  pdf.text('CASE DIGEST \u2022 PHILIPPINE JURISPRUDENCE', pageWidth / 2, y, { align: 'center' });
+  y += 6;
+  pdf.setFont(font, 'bold'); pdf.setFontSize(18); pdf.setTextColor(0);
+  const titleLines = pdf.splitTextToSize(digest.case_title?.trim() || 'Untitled Case Digest', contentWidth);
+  for (const tl of titleLines) { pdf.text(tl, pageWidth / 2, y, { align: 'center' }); y += 7; }
+  y += 1;
+  pdf.setFont(font, 'normal'); pdf.setFontSize(9); pdf.setTextColor(40);
+  const metaParts = [digest.gr_number?.trim(), digest.decision_date ? `Promulgated: ${formatDate(digest.decision_date)}` : '', digest.ponente ? `Ponente: ${digest.ponente.trim()}` : ''].filter(Boolean);
+  if (metaParts.length) { pdf.text(metaParts.join('  \u2022  '), pageWidth / 2, y, { align: 'center' }); y += 4; }
+  y += 2;
+  pdf.setDrawColor(0); pdf.setLineWidth(0.6); pdf.line(marginX, y, pageWidth - marginX, y);
+  y += 6;
+
+  // Parties bar
+  const infoLines = [
+    digest.petitioner ? `Petitioner / Plaintiff: ${digest.petitioner}` : '',
+    digest.respondent ? `Respondent / Defendant: ${digest.respondent}` : '',
+    (digest.area_of_law || digest.related_subject) ? `Subject / Area of Law: ${digest.area_of_law || 'General Law'}${digest.related_subject ? ` (${digest.related_subject})` : ''}` : '',
+  ].filter(Boolean);
+  if (infoLines.length) {
+    pdf.setDrawColor(200); pdf.setFillColor(248, 248, 248);
+    const boxH = infoLines.length * 5 + 4;
+    ensureSpace(boxH + 4);
+    pdf.rect(marginX, y - 3, contentWidth, boxH, 'FD');
+    for (const il of infoLines) { pdf.setFont(font, 'normal'); pdf.setFontSize(9); pdf.setTextColor(0); writeLines(il, { size: 9, extraGap: 0.5 }); }
+    y += 2;
+  }
+  if (digest.source_url?.trim()) {
+    writeLines(`Official Source URL: ${digest.source_url.trim()}`, { size: 9, color: 40 });
+    y += 1;
+  }
+
+  const isLawStudent = digest.template_type === 'law_student';
+  const issues = digest.issues || [];
+  const authorities = digest.authorities || [];
+
+  if (isLawStudent) {
+    const titleCitation = [
+      digest.case_title ? `Complete Case Title: ${digest.case_title}` : '',
+      digest.gr_number ? `G.R. Number: ${digest.gr_number}` : '',
+      digest.decision_date ? `Date of Promulgation: ${formatDate(digest.decision_date)}` : '',
+      digest.ponente ? `Ponente: ${digest.ponente}` : '',
+    ].filter(Boolean).join('\n');
+    section('I. Title and Citation', `<p>${titleCitation.replace(/\n/g, '<br/>')}</p>`);
+    section('II. Facts of the Case', digest.facts);
+    section('III. Procedural History', digest.procedural_history);
+    section('IV. Arguments / Contentions of the Parties', digest.arguments_contentions);
+    // Issues
+    if (!(profile?.hide_empty_sections) || issues.length > 0) {
+      ensureSpace(12); pdf.setFont(font,'bold'); pdf.setFontSize(11); pdf.setTextColor(0);
+      pdf.text('V. ISSUES', marginX, y); y+=1.5; pdf.setDrawColor(80); pdf.setLineWidth(0.2); pdf.line(marginX,y,pageWidth-marginX,y); y+=5;
+      if (issues.length) issues.forEach((iss, idx) => { writeLines(`${idx+1}. ${decodeHtmlEntities(String(iss.issue_text||'').replace(/<[^>]*>/g,' ')).trim() || '[No issue text]'}`, { indent: 2, align: 'justify', extraGap: 1.5 }); });
+      else writeLines('[No legal issues specified]', { size: 9, italic: true, color: 130 });
+      y+=2;
+    }
+    if (!(profile?.hide_empty_sections) || issues.some(i=>hasRichContent(i.ruling_text))) {
+      ensureSpace(12); pdf.setFont(font,'bold'); pdf.setFontSize(11); pdf.setTextColor(0);
+      pdf.text('VI. RULING', marginX, y); y+=1.5; pdf.setDrawColor(80); pdf.setLineWidth(0.2); pdf.line(marginX,y,pageWidth-marginX,y); y+=5;
+      if (issues.length) issues.forEach((iss, idx) => { writeLines(`${idx+1}.`, { bold: true, indent: 0, extraGap: 0 }); for (const b of htmlToBlocks(iss.ruling_text)) writeLines(b.text, { indent: 5, align: 'justify', extraGap: 1 }); y+=1; });
+      else writeLines('[No ruling specified]', { size: 9, italic: true, color: 130 });
+      y+=2;
+    }
+    section('VII. Ratio Decidendi / Legal Doctrines', digest.ratio_decidendi);
+    if (hasRichContent(digest.disposition)) section('Disposition / Fallo', digest.disposition);
+  } else {
+    section('I. Statement of Facts', digest.facts);
+    if (hasRichContent(digest.procedural_history) || !profile?.hide_empty_sections) section(hasRichContent(digest.procedural_history) ? 'II. Procedural History' : 'II. Procedural History', digest.procedural_history);
+    const issueTitle = hasRichContent(digest.procedural_history) ? 'III. Issues & Ruling' : 'II. Issues & Ruling';
+    if (!(profile?.hide_empty_sections) || issues.length > 0) {
+      ensureSpace(12); pdf.setFont(font,'bold'); pdf.setFontSize(11); pdf.setTextColor(0);
+      pdf.text(issueTitle.toUpperCase(), marginX, y); y+=1.5; pdf.setDrawColor(80); pdf.setLineWidth(0.2); pdf.line(marginX,y,pageWidth-marginX,y); y+=5;
+      if (issues.length) issues.forEach((iss, idx) => {
+        ensureSpace(10);
+        pdf.setFont(font,'bold'); pdf.setFontSize(9); pdf.setTextColor(0);
+        writeLines(`ISSUE ${idx+1}: ${decodeHtmlEntities(String(iss.issue_text||'').replace(/<[^>]*>/g,' ')).trim()}`, { size: 9, bold: true, indent: 2, align: 'justify', extraGap: 0.8 });
+        pdf.setFont(font,'bold'); pdf.setFontSize(8); pdf.setTextColor(60);
+        writeLines('RULING:', { size: 8, bold: true, indent: 6, extraGap: 0.2 });
+        for (const b of htmlToBlocks(iss.ruling_text)) writeLines(b.text, { indent: 6, align: 'justify', extraGap: 1 });
+        y += 1.5;
+      });
+      else writeLines('[No legal issues specified]', { size: 9, italic: true, color: 130 });
+      y += 2;
+    }
+    if (hasRichContent(digest.ratio_decidendi)) section('Ratio Decidendi (Legal Reasoning)', digest.ratio_decidendi);
+    if (hasRichContent(digest.doctrine)) section('Legal Doctrine / Syllabi', digest.doctrine);
+    if (hasRichContent(digest.application_analysis)) section('Application & Legal Analysis', digest.application_analysis);
+    if (hasRichContent(digest.disposition)) section('Final Court Disposition', digest.disposition);
+  }
+
+  // Authorities
+  if (!(profile?.hide_empty_sections) || authorities.length > 0) {
+    ensureSpace(12); pdf.setFont(font,'bold'); pdf.setFontSize(11); pdf.setTextColor(0);
+    pdf.text('LEGAL BASIS & STATUTORY AUTHORITIES', marginX, y); y+=1.5; pdf.setDrawColor(80); pdf.setLineWidth(0.2); pdf.line(marginX,y,pageWidth-marginX,y); y+=5;
+    if (authorities.length) {
+      authorities.forEach((a) => {
+        const head = [a.authority_title || 'Untitled authority', a.citation ? `— ${a.citation}` : '', a.authority_type ? `(${a.authority_type})` : ''].filter(Boolean).join(' ');
+        writeLines(`• ${head}`, { size: 9.5, bold: false, indent: 2, align: 'left', extraGap: 0.5 });
+        if (hasRichContent(a.relevant_provision)) { for (const b of htmlToBlocks(a.relevant_provision)) writeLines(b.text, { size: 9, italic: true, indent: 7, align: 'justify', extraGap: 0.5 }); }
+        if (a.notes?.trim()) writeLines(`Note: ${a.notes.trim()}`, { size: 9, indent: 7, color: 60, extraGap: 0.5 });
+        y += 1;
+      });
+    } else writeLines('[No statutory authorities recorded]', { size: 9, italic: true, color: 130 });
+    y += 2;
+  }
+
+  // Personal notes
+  if (profile?.include_personal_notes !== false && hasRichContent(digest.personal_notes)) {
+    ensureSpace(14);
+    pdf.setDrawColor(210); pdf.setFillColor(255, 251, 235);
+    const startY = y - 2;
+    // render text then box behind not possible; draw box first with estimated height
+    const noteBlocks = htmlToBlocks(digest.personal_notes);
+    const noteText = noteBlocks.map(b=>b.text).join(' ');
+    pdf.setFont(font,'normal'); pdf.setFontSize(9);
+    const noteLines = pdf.splitTextToSize(noteText, contentWidth - 8);
+    const boxH = 10 + noteLines.length * 4.2;
+    ensureSpace(boxH + 2);
+    pdf.setDrawColor(220,200,140); pdf.setFillColor(255,251,235); pdf.rect(marginX, y-3, contentWidth, boxH, 'FD');
+    pdf.setFont(font,'bold'); pdf.setFontSize(9); pdf.setTextColor(100,70,0);
+    pdf.text('PERSONAL RECITATION & BAR EXAM REMINDERS', marginX+3, y+1.5); y += 6;
+    pdf.setTextColor(0);
+    for (const b of noteBlocks) writeLines(b.text, { size: 9, indent: 3, align: 'justify', extraGap: 0.8 });
+    y += 3;
+  }
+
+  // Footer metadata on last content flow
+  ensureSpace(10);
+  pdf.setDrawColor(180); pdf.setLineWidth(0.2); pdf.line(marginX, y, pageWidth - marginX, y); y += 4;
+  pdf.setFont(font,'normal'); pdf.setFontSize(8); pdf.setTextColor(100);
+  pdf.text('LexStudious PH • Academic Law Briefing Tool', marginX, y);
+  pdf.text(`Date Assembled: ${new Date().toLocaleDateString(undefined,{year:'numeric',month:'short',day:'numeric'})}`, pageWidth-marginX, y, {align:'right'});
+
+  // Apply headers/footers with total pages
+  const total = pdf.getNumberOfPages();
+  for (let i = 1; i <= total; i++) { pdf.setPage(i); drawHeaderFooter(i, total); }
+
+  pdf.save(fileName);
+}

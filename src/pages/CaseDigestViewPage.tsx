@@ -21,7 +21,7 @@ import { Button } from '@/components/ui/button';
 import { useAuth } from '@/contexts/AuthContext';
 import { supabase } from '@/db/client';
 import type { CaseDigest } from '@/types/database';
-import { exportDigestToPDF, sanitizeFileName, triggerBrowserPrint } from '@/utils/pdfExport';
+import { exportCaseDigestToPDF, sanitizeFileName, triggerBrowserPrint } from '@/utils/pdfExport';
 import { safeHref } from '@/utils/safeUrl';
 
 export default function CaseDigestViewPage() {
@@ -220,11 +220,16 @@ export default function CaseDigestViewPage() {
     try {
       const fileName = sanitizeFileName(digest.case_title, digest.gr_number, 'Case_Digest');
       const paperSize = (profile?.preferred_paper_size as 'A4' | 'Letter' | 'Legal') || 'A4';
-      await exportDigestToPDF(
-        'digest-printable-document',
+      await exportCaseDigestToPDF(
+        {
+          ...digest,
+          arguments_contentions: (digest as any).arguments_contentions || (digest as any).arguments || '',
+          issues: (digest as any).case_digest_issues || (digest as any).issues || [],
+          authorities: (digest as any).case_digest_authorities || (digest as any).authorities || [],
+        },
         fileName,
         paperSize,
-        { title: digest.case_title, grNumber: digest.gr_number, subject: 'Case Digest', footerLabel: 'LexStudious PH | Case Digest', notFoundMessage: 'Digest preview element not found for PDF export', emptyMessage: 'The digest document is empty' }
+        profile as any
       );
       toast.success(`Exported ${fileName} successfully`);
     } catch (err: any) {
