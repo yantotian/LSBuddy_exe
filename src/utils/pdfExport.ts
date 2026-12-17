@@ -246,21 +246,27 @@ function runsToPdfText(runs: InlineRun[]): ContentText | string {
   } as any;
 }
 
+function textNode(runs: InlineRun[], extra: Record<string, unknown> = {}): ContentText {
+  const v = runsToPdfText(runs);
+  if (typeof v === 'string') return { text: v, ...(extra as any) } as any;
+  return { ...(v as any), ...(extra as any) } as any;
+}
+
 function blocksToContent(blocks: Block[], baseFontSize: number): Content[] {
   const out: Content[] = [];
   for (const block of blocks) {
     if (block.type === 'heading') {
       const size = block.level === 1 ? baseFontSize + 4 : block.level === 2 ? baseFontSize + 2 : baseFontSize + 0.5;
-      out.push({ ...(runsToPdfText(block.runs.map(r => ({ ...r, bold: true }))) as any), fontSize: size, bold: true, alignment: block.align || 'left', margin: [0, 2, 0, 4] } as any);
+      out.push(textNode(block.runs.map(r => ({ ...r, bold: true })), { fontSize: size, bold: true, alignment: block.align || 'left', margin: [0, 2, 0, 4] }) as any);
     } else if (block.type === 'paragraph') {
-      out.push({ ...(runsToPdfText(block.runs) as any), fontSize: baseFontSize, alignment: block.align || 'justify', margin: [0, 0, 0, 6], lineHeight: 1.25 } as any);
+      out.push(textNode(block.runs, { fontSize: baseFontSize, alignment: block.align || 'justify', margin: [0, 0, 0, 6], lineHeight: 1.25 }) as any);
     } else if (block.type === 'list-item') {
       // Represent lists as indented paragraphs with bullet/number prefix (keeps real text and numbering).
       const prefix = block.ordered ? `${block.index}. ` : '? ';
       const indent = 10 + block.level * 14;
-      out.push({ ...(runsToPdfText([{ text: prefix }, ...block.runs]) as any), fontSize: baseFontSize, margin: [indent, 0, 0, 3], lineHeight: 1.2, alignment: 'left' } as any);
+      out.push(textNode([{ text: prefix }, ...block.runs], { fontSize: baseFontSize, margin: [indent, 0, 0, 3], lineHeight: 1.2, alignment: 'left' }) as any);
     } else if (block.type === 'blockquote') {
-      out.push({ table: { widths: ['*'], body: [[{ ...(runsToPdfText(block.runs) as any), fontSize: baseFontSize - 0.5, color: '#444444', margin: [4, 2, 2, 2] }]] }, layout: { hLineWidth: () => 0, vLineWidth: (i: number) => i === 0 ? 1.5 : 0, vLineColor: () => '#999999', paddingLeft: () => 6, paddingRight: () => 2, paddingTop: () => 2, paddingBottom: () => 2 }, margin: [6, 2, 0, 6] } as any);
+      out.push({ table: { widths: ['*'], body: [[textNode(block.runs, { fontSize: baseFontSize - 0.5, color: '#444444', margin: [4, 2, 2, 2] })]] }, layout: { hLineWidth: () => 0, vLineWidth: (i: number) => i === 0 ? 1.5 : 0, vLineColor: () => '#999999', paddingLeft: () => 6, paddingRight: () => 2, paddingTop: () => 2, paddingBottom: () => 2 }, margin: [6, 2, 0, 6] } as any);
     } else if (block.type === 'hr') {
       out.push({ canvas: [{ type: 'line', x1: 0, y1: 0, x2: 515, y2: 0, lineWidth: 0.5, lineColor: '#888888' }], margin: [0, 4, 0, 6] } as any);
     } else if (block.type === 'spacer') {
@@ -279,7 +285,7 @@ function tableToContent(rows: TableCellDef[][], baseFontSize: number): ContentTa
     for (let c = 0; c < colCount; c++) {
       const cell = row[c] || { runs: [{ text: ' ' }] };
       const cellRuns = cleanRuns(cell.runs.length ? cell.runs : [{ text: ' ' }]);
-      outRow.push({ ...(runsToPdfText(cell.header ? cellRuns.map(r => ({ ...r, bold: true })) : cellRuns) as any), fontSize: Math.max(8.5, baseFontSize - 0.8), margin: [2, 2, 2, 2] } as any);
+      outRow.push(textNode(cell.header ? cellRuns.map(r => ({ ...r, bold: true })) : cellRuns, { fontSize: Math.max(8.5, baseFontSize - 0.8), margin: [2, 2, 2, 2] }) as any);
     }
     return outRow;
   });
@@ -615,7 +621,8 @@ export async function exportCaseDigestToPDF(
           first.runs = [{ text: `${idx + 1}. `, bold: true }, ...(first.runs || [])];
           content.push(...blocksToContent([first, ...blocks.slice(1)], bodyFontSize));
         } else {
-          content.push({ text: [{ text: `${idx + 1}. `, bold: true }, ...(cleanRuns((first as any).runs || []).map(r => ({ ...r })) as any)] as any, fontSize: bodyFontSize, margin: [4,0,0,4] } as any);
+          const firstRuns = (first as any).runs || [{ text: plainText(iss.issue_text) || '[No issue text]' }];
+          content.push(textNode([{ text: `${idx + 1}. `, bold: true }, ...firstRuns], { fontSize: bodyFontSize, margin: [4,0,0,4], alignment: 'justify' }) as any);
           if (blocks.length > 1) content.push(...blocksToContent(blocks.slice(1), bodyFontSize));
         }
       } else {
@@ -658,7 +665,7 @@ export async function exportCaseDigestToPDF(
       if (!issues.length) content.push({ text: '[No legal issues specified]', italics: true, color: '#777777', fontSize: 9, margin: [4,0,0,2] });
       else issues.forEach((iss, idx) => {
         const issueRuns = cleanRuns(parseInline(new DOMParser().parseFromString(`<div>${iss.issue_text || ''}</div>`, 'text/html').body, {}));
-        content.push({ text: [{ text: `ISSUE ${idx + 1}: `, bold: true }, ...(issueRuns.length ? (runsToPdfText(issueRuns) as any).text ? (runsToPdfText(issueRuns) as any).text : [runsToPdfText(issueRuns) as any] : [{ text: '[No issue text]', italics: true }])] as any, fontSize: 9.5, margin: [4,0,0,2], alignment: 'justify' } as any);
+        content.push(textNode([{ text: `ISSUE ${idx + 1}: `, bold: true }, ...(issueRuns.length ? issueRuns : [{ text: '[No issue text]', italics: true }])], { fontSize: 9.5, margin: [4,0,0,2], alignment: 'justify' }) as any);
         content.push({ text: 'RULING:', bold: true, fontSize: 8.5, color: '#555555', margin: [14,0,0,2] });
         if (!isRichTextEmpty(iss.ruling_text)) content.push(...richContent(iss.ruling_text, bodyFontSize, 14));
         else content.push({ text: '[No ruling text]', italics: true, color: '#777777', fontSize: 9, margin: [14,0,0,2] });
