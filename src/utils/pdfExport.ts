@@ -228,10 +228,11 @@ function isBlankRegion(canvas: HTMLCanvasElement, y: number, height: number): bo
 }
 
 function truncateText(pdf: jsPDF, text: string, maxWidth: number): string {
-  if (!text) return '';
-  if (pdf.getTextWidth(text) <= maxWidth) return text;
+  const safeText = pdfSafeText(text);
+  if (!safeText) return '';
+  if (pdf.getTextWidth(safeText) <= maxWidth) return safeText;
 
-  let truncated = text;
+  let truncated = safeText;
   while (truncated.length > 0 && pdf.getTextWidth(`${truncated}...`) > maxWidth) {
     truncated = truncated.slice(0, -1);
   }
@@ -373,11 +374,11 @@ export async function exportDigestToPDF(
     compress: true,
   });
 
-  const documentTitle = meta.title?.trim() || 'Document';
-  const grNumber = meta.grNumber?.trim() || '';
-  const subject = meta.subject?.trim() || 'Document';
-  const author = meta.author?.trim() || 'LexStudious PH';
-  const footerLabel = meta.footerLabel?.trim() || 'LexStudious PH';
+  const documentTitle = pdfSafeText(meta.title?.trim() || 'Document');
+  const grNumber = pdfSafeText(meta.grNumber?.trim() || '');
+  const subject = pdfSafeText(meta.subject?.trim() || 'Document');
+  const author = pdfSafeText(meta.author?.trim() || 'LexStudious PH');
+  const footerLabel = pdfSafeText(meta.footerLabel?.trim() || 'LexStudious PH');
   const totalPages = slices.length;
   const headerTextY = PAGE_MARGIN_Y_MM - 6.5;
   const headerLineY = PAGE_MARGIN_Y_MM - 3.5;
@@ -523,19 +524,117 @@ interface DigestPdfProfile {
 type PdfBlock =
   | { type: 'paragraph'; text: string; indent?: number; italic?: boolean; bold?: boolean; prefix?: string }
   | { type: 'bullet'; text: string; indent?: number }
-  | { type: 'numbered'; text: string; indent?: number; index: number }
-  | { type: 'spacer'; size?: number };
+  | { type: 'numbered'; text: string; indent?: number; index: number };
+
+const HTML_ENTITIES: Record<string, string> = {
+  amp: '&',
+  apos: "'",
+  bull: '-',
+  copy: '(c)',
+  deg: 'deg',
+  divide: '/',
+  euro: 'EUR ',
+  frac12: '1/2',
+  frac14: '1/4',
+  frac34: '3/4',
+  gt: '>',
+  hellip: '...',
+  laquo: '<<',
+  ldquo: '"',
+  lsquo: "'",
+  lt: '<',
+  mdash: '-',
+  middot: '-',
+  nbsp: ' ',
+  ndash: '-',
+  para: 'Sec.',
+  pound: 'GBP ',
+  quot: '"',
+  raquo: '>>',
+  rdquo: '"',
+  reg: '(r)',
+  rsquo: "'",
+  sect: 'Sec.',
+  times: 'x',
+  trade: '(tm)',
+  yen: 'JPY ',
+};
+
+const PDF_TEXT_REPLACEMENTS: Array<[RegExp, string]> = [
+  [/[\u200b-\u200f\u202a-\u202e\u2060\ufeff]/g, ''],
+  [/[\u00a0\u1680\u2000-\u200a\u202f\u205f\u3000]/g, ' '],
+  [/\u00ad/g, ''],
+  [/\u20b1/g, 'PHP '],
+  [/\u20b9/g, 'INR '],
+  [/\u20ac/g, 'EUR '],
+  [/\u00a3/g, 'GBP '],
+  [/\u00a5/g, 'JPY '],
+  [/\u00d7/g, 'x'],
+  [/\u00f7/g, '/'],
+  [/\u00b1/g, '+/-'],
+  [/\u2018|\u2019|\u02bc|\u02bd/g, "'"],
+  [/\u201c|\u201d/g, '"'],
+  [/\u2013|\u2014|\u2212/g, '-'],
+  [/\u2026/g, '...'],
+  [/\u2022|\u25cf|\u25aa|\u25a0/g, '-'],
+];
+
+function isPdfSafeCharacter(char: string): boolean {
+  const code = char.codePointAt(0) ?? 0;
+  return (code >= 0x20 && code <= 0x7e) || (code >= 0xa1 && code <= 0xff);
+}
+
+function normalizePdfText(value: string): string {
+  let replaced = value;
+  for (const [pattern, replacement] of PDF_TEXT_REPLACEMENTS) {
+    replaced = replaced.replace(pattern, replacement);
+  }
+
+  let normalized = '';
+  for (const char of Array.from(replaced)) {
+    if (isPdfSafeCharacter(char)) {
+      normalized += char;
+      continue;
+    }
+
+    const decomposed = char
+      .normalize('NFKD')
+      .replace(/[\u0300-\u036f\u1ab0-\u1aff\u1dc0-\u1dff\u20d0-\u20ff\ufe20-\ufe2f]/g, '');
+    const safeDecomposed = Array.from(decomposed).filter(isPdfSafeCharacter).join('');
+    normalized += safeDecomposed || '?';
+  }
+
+  return normalized.replace(/ {2,}/g, ' ');
+}
+
+function decodeNumericEntity(code: number): string {
+  if (!Number.isFinite(code) || code < 0 || code > 0x10ffff) return '';
+  try {
+    return normalizePdfText(String.fromCodePoint(code));
+  } catch {
+    return '';
+  }
+}
+
+function decodeHtmlEntitiesFallback(text: string): string {
+  return text
+    .replace(/&#x([0-9a-f]+);/gi, (_, hex: string) => decodeNumericEntity(Number.parseInt(hex, 16)))
+    .replace(/&#(\d+);/g, (_, decimal: string) => decodeNumericEntity(Number.parseInt(decimal, 10)))
+    .replace(/&([a-z][a-z0-9]+);/gi, (match, name: string) => HTML_ENTITIES[name.toLowerCase()] ?? match);
+}
 
 function decodeHtmlEntities(text: string): string {
-  return text
-    .replace(/&nbsp;/g, ' ')
-    .replace(/&amp;/g, '&')
-    .replace(/&lt;/g, '<')
-    .replace(/&gt;/g, '>')
-    .replace(/&quot;/g, '"')
-    .replace(/&#39;/g, "'")
-    .replace(/&mdash;/g, '—')
-    .replace(/&bull;/g, '•');
+  const value = String(text ?? '');
+  if (!value) return '';
+  if (typeof DOMParser !== 'undefined') {
+    const doc = new DOMParser().parseFromString(value, 'text/html');
+    return doc.documentElement.textContent ?? value;
+  }
+  return decodeHtmlEntitiesFallback(value);
+}
+
+function pdfSafeText(value?: string | null): string {
+  return normalizePdfText(decodeHtmlEntities(String(value ?? '')));
 }
 
 function htmlToBlocks(html?: string | null): PdfBlock[] {
@@ -546,8 +645,7 @@ function htmlToBlocks(html?: string | null): PdfBlock[] {
   }
   const normalized = raw
     .replace(/<br\s*\/?>/gi, '\n')
-    .replace(/<\/(p|div|h1|h2|h3|h4|h5|h6|blockquote|pre|li)>/gi, '</$1>\n')
-    .replace(/<li[^>]*>/gi, '<li>');
+    .replace(/<\/(p|div|h1|h2|h3|h4|h5|h6|blockquote|pre|li)>/gi, '</$1>\n');
   const blocks: PdfBlock[] = [];
   const lines = normalized
     .split(/\n+/)
@@ -555,8 +653,8 @@ function htmlToBlocks(html?: string | null): PdfBlock[] {
     .filter(Boolean);
   let olIndex = 0;
   for (const line of lines) {
-    const isLi = /^<li>/i.test(line) || /<li>/i.test(line);
-    const isOlContext = /data-list="ordered"|class="[^"]*ql-ordered[^"]*"/i.test(line);
+    const isLi = /<li\b/i.test(line);
+    const isOlContext = /data-list=["']ordered|ql-ordered/i.test(line);
     let text = line
       .replace(/<li[^>]*>/gi, '')
       .replace(/<\/li>/gi, '')
@@ -618,7 +716,7 @@ export async function exportCaseDigestToPDF(
 
   const pdf = new jsPDF({ orientation: 'portrait', unit: 'mm', format: [pageWidth, pageHeight], compress: true });
   pdf.setProperties({
-    title: digest.case_title || 'Case Digest',
+    title: pdfSafeText(digest.case_title || 'Case Digest'),
     subject: 'Case Digest',
     author: 'LexStudious PH',
     creator: 'LexStudious PH',
@@ -633,7 +731,8 @@ export async function exportCaseDigestToPDF(
     if (pageNumber > 1) {
       const title = truncateText(pdf, digest.case_title?.trim() || 'Case Digest', contentWidth - 50);
       if (title) pdf.text(title, marginX, PAGE_MARGIN_Y_MM - 2.5);
-      if (digest.gr_number?.trim()) pdf.text(digest.gr_number.trim(), pageWidth - marginX, PAGE_MARGIN_Y_MM - 2.5, { align: 'right' });
+      const grNumber = pdfSafeText(digest.gr_number?.trim() || '');
+      if (grNumber) pdf.text(grNumber, pageWidth - marginX, PAGE_MARGIN_Y_MM - 2.5, { align: 'right' });
       pdf.setDrawColor(180); pdf.setLineWidth(0.2); pdf.line(marginX, PAGE_MARGIN_Y_MM, pageWidth - marginX, PAGE_MARGIN_Y_MM);
     }
     pdf.setDrawColor(180); pdf.setLineWidth(0.2); pdf.line(marginX, pageHeight - PAGE_MARGIN_Y_MM + 1.5, pageWidth - marginX, pageHeight - PAGE_MARGIN_Y_MM + 1.5);
@@ -657,7 +756,7 @@ export async function exportCaseDigestToPDF(
     pdf.setFontSize(size);
     pdf.setTextColor(opts?.color ?? 0);
     const lh = (size * 0.3528) * (opts?.lineHeightMult ?? lineHeight);
-    const paragraphs = String(text).split(/\n/);
+    const paragraphs = pdfSafeText(text).split(/\n/);
     for (const para of paragraphs) {
       const words = para.trim().split(/\s+/).filter(Boolean);
       if (words.length === 0) { y += lh * 0.6; continue; }
@@ -705,7 +804,7 @@ export async function exportCaseDigestToPDF(
     if (hide && !hasRichContent(content)) return;
     ensureSpace(12);
     pdf.setFont(font, 'bold'); pdf.setFontSize(11); pdf.setTextColor(0);
-    pdf.text(title.toUpperCase(), marginX, y);
+    pdf.text(pdfSafeText(title).toUpperCase(), marginX, y);
     y += 1.5;
     pdf.setDrawColor(80); pdf.setLineWidth(0.2); pdf.line(marginX, y, pageWidth - marginX, y);
     y += 5;
@@ -724,15 +823,15 @@ export async function exportCaseDigestToPDF(
 
   // Masthead
   pdf.setFont(font, 'normal'); pdf.setFontSize(8); pdf.setTextColor(90);
-  pdf.text('CASE DIGEST \u2022 PHILIPPINE JURISPRUDENCE', pageWidth / 2, y, { align: 'center' });
+  pdf.text(pdfSafeText('CASE DIGEST \u2022 PHILIPPINE JURISPRUDENCE'), pageWidth / 2, y, { align: 'center' });
   y += 6;
   pdf.setFont(font, 'bold'); pdf.setFontSize(18); pdf.setTextColor(0);
-  const titleLines = pdf.splitTextToSize(digest.case_title?.trim() || 'Untitled Case Digest', contentWidth);
+  const titleLines = pdf.splitTextToSize(pdfSafeText(digest.case_title?.trim() || 'Untitled Case Digest'), contentWidth);
   for (const tl of titleLines) { pdf.text(tl, pageWidth / 2, y, { align: 'center' }); y += 7; }
   y += 1;
   pdf.setFont(font, 'normal'); pdf.setFontSize(9); pdf.setTextColor(40);
   const metaParts = [digest.gr_number?.trim(), digest.decision_date ? `Promulgated: ${formatDate(digest.decision_date)}` : '', digest.ponente ? `Ponente: ${digest.ponente.trim()}` : ''].filter(Boolean);
-  if (metaParts.length) { pdf.text(metaParts.join('  \u2022  '), pageWidth / 2, y, { align: 'center' }); y += 4; }
+  if (metaParts.length) { pdf.text(pdfSafeText(metaParts.join('  \u2022  ')), pageWidth / 2, y, { align: 'center' }); y += 4; }
   y += 2;
   pdf.setDrawColor(0); pdf.setLineWidth(0.6); pdf.line(marginX, y, pageWidth - marginX, y);
   y += 6;
@@ -836,7 +935,7 @@ export async function exportCaseDigestToPDF(
     const startY = y - 2;
     // render text then box behind not possible; draw box first with estimated height
     const noteBlocks = htmlToBlocks(digest.personal_notes);
-    const noteText = noteBlocks.map(b=>b.text).join(' ');
+    const noteText = pdfSafeText(noteBlocks.map(b=>b.text).join(' '));
     pdf.setFont(font,'normal'); pdf.setFontSize(9);
     const noteLines = pdf.splitTextToSize(noteText, contentWidth - 8);
     const boxH = 10 + noteLines.length * 4.2;
@@ -853,7 +952,7 @@ export async function exportCaseDigestToPDF(
   ensureSpace(10);
   pdf.setDrawColor(180); pdf.setLineWidth(0.2); pdf.line(marginX, y, pageWidth - marginX, y); y += 4;
   pdf.setFont(font,'normal'); pdf.setFontSize(8); pdf.setTextColor(100);
-  pdf.text('LexStudious PH • Academic Law Briefing Tool', marginX, y);
+  pdf.text(pdfSafeText('LexStudious PH • Academic Law Briefing Tool'), marginX, y);
   pdf.text(`Date Assembled: ${new Date().toLocaleDateString(undefined,{year:'numeric',month:'short',day:'numeric'})}`, pageWidth-marginX, y, {align:'right'});
 
   // Apply headers/footers with total pages
