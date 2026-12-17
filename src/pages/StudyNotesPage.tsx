@@ -190,7 +190,7 @@ export default function StudyNotesPage() {
     try {
       const [{ data: sData }, { data: dData }, { data: nData, error }] = await Promise.all([
         fetchSubjects(user.id),
-        supabase.from('case_digests').select('id, case_title, gr_number').eq('user_id', user.id),
+        supabase.from('case_digests').select('id, case_title, gr_number, subject_id').eq('user_id', user.id),
         supabase
           .from('study_notes')
           .select('id, subject_id, case_digest_id, title, content, note_type, tags, sort_order, created_at, updated_at, subjects(subject_name, course_code, color_tag), case_digests(case_title, gr_number)')
@@ -245,6 +245,16 @@ export default function StudyNotesPage() {
     setTags(note.tags || []);
     setTagInput('');
     setModalOpen(true);
+  };
+
+  const handleSubjectChange = (value: string) => {
+    setSubjectId(value);
+    setDigestId((prev) => {
+      if (!prev) return prev;
+      const nextSubject = value === 'none' ? '' : value;
+      const stillValid = digests.some((d) => d.id === prev && (!nextSubject || d.subject_id === nextSubject));
+      return stillValid ? prev : '';
+    });
   };
 
   const handleAddTag = () => {
@@ -406,6 +416,11 @@ export default function StudyNotesPage() {
     if (Math.abs(deltaX) < 60) return;
     goToAdjacentNote(deltaX < 0 ? 1 : -1);
   };
+
+  const availableDigests = (() => {
+    if (!subjectId || subjectId === 'none') return digests;
+    return digests.filter((d) => d.subject_id === subjectId || d.id === digestId);
+  })();
 
   useEffect(() => {
     if (noteIdParam) {
@@ -938,7 +953,7 @@ export default function StudyNotesPage() {
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div className="space-y-2">
                 <Label>Associated Subject</Label>
-                <Select value={subjectId} onValueChange={setSubjectId}>
+                <Select value={subjectId} onValueChange={handleSubjectChange}>
                   <SelectTrigger>
                     <SelectValue placeholder="Choose subject" />
                   </SelectTrigger>
@@ -957,11 +972,11 @@ export default function StudyNotesPage() {
                 <Label>Associated Case Digest (Optional)</Label>
                 <Select value={digestId} onValueChange={setDigestId}>
                   <SelectTrigger>
-                    <SelectValue placeholder="Link to case digest" />
+                    <SelectValue placeholder={subjectId && subjectId !== 'none' ? 'Link to case digest (filtered by subject)' : 'Link to case digest'} />
                   </SelectTrigger>
                   <SelectContent>
                     <SelectItem value="none">-- None --</SelectItem>
-                    {digests.map((d) => (
+                    {availableDigests.map((d) => (
                       <SelectItem key={d.id} value={d.id}>
                         {d.case_title}
                       </SelectItem>
