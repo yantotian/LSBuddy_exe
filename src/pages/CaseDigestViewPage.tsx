@@ -219,6 +219,7 @@ export default function CaseDigestViewPage() {
     setExporting(true);
     try {
       const fileName = sanitizeFileName(digest.case_title, digest.gr_number, 'Case_Digest');
+      const paperSize = (profile?.preferred_paper_size as 'A4' | 'Letter' | 'Legal') || 'A4';
       await exportDigestToPDF(
         'digest-preview',
         fileName,

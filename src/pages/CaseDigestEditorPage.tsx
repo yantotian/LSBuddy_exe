@@ -463,6 +463,7 @@ export default function CaseDigestEditorPage() {
     setExporting(true);
     try {
       const fileName = sanitizeFileName(caseTitle, grNumber, 'Case_Digest');
+      const paperSize = (profile?.preferred_paper_size as 'A4' | 'Letter' | 'Legal') || 'A4';
       await exportDigestToPDF(
         'digest-preview',
         fileName,
