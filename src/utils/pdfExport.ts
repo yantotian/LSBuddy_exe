@@ -10,6 +10,14 @@ const PAGE_SIZES: Record<'A4' | 'Letter' | 'Legal', 'A4' | 'LETTER' | 'LEGAL'> =
   Legal: 'LEGAL',
 };
 const PAGE_MARGINS: [number, number, number, number] = [72, 72, 72, 72]; // 1in in points
+const PAGE_WIDTHS: Record<'A4' | 'Letter' | 'Legal', number> = {
+  A4: 595.28,
+  Letter: 612,
+  Legal: 612,
+};
+function contentWidthFor(paperSize: 'A4' | 'Letter' | 'Legal'): number {
+  return PAGE_WIDTHS[paperSize] || PAGE_WIDTHS.A4;
+}
 
 interface PdfMeta {
   title?: string;
@@ -246,7 +254,7 @@ function textNode(runs: InlineRun[], extra: Record<string, unknown> = {}): Conte
   return { ...(v as any), ...(extra as any) } as any;
 }
 
-function blocksToContent(blocks: Block[], baseFontSize: number): Content[] {
+function blocksToContent(blocks: Block[], baseFontSize: number, contentWidth?: number): Content[] {
   const out: Content[] = [];
   for (const block of blocks) {
     if (block.type === 'heading') {
@@ -262,7 +270,8 @@ function blocksToContent(blocks: Block[], baseFontSize: number): Content[] {
     } else if (block.type === 'blockquote') {
       out.push({ table: { widths: ['*'], body: [[textNode(block.runs, { fontSize: baseFontSize - 0.5, color: '#444444', margin: [4, 2, 2, 2] })]] }, layout: { hLineWidth: () => 0, vLineWidth: (i: number) => i === 0 ? 1.5 : 0, vLineColor: () => '#999999', paddingLeft: () => 6, paddingRight: () => 2, paddingTop: () => 2, paddingBottom: () => 2 }, margin: [6, 2, 0, 6], unbreakable: true } as any);
     } else if (block.type === 'hr') {
-      out.push({ canvas: [{ type: 'line', x1: 0, y1: 0, x2: 515, y2: 0, lineWidth: 0.5, lineColor: '#888888' }], margin: [0, 4, 0, 6] } as any);
+      const lineW = contentWidth || 450;
+      out.push({ canvas: [{ type: 'line', x1: 0, y1: 0, x2: lineW, y2: 0, lineWidth: 0.5, lineColor: '#888888' }], margin: [0, 4, 0, 6] } as any);
     } else if (block.type === 'spacer') {
       out.push({ text: ' ', fontSize: 4, margin: [0, 0, 0, block.size || 2] });
     } else if (block.type === 'table') {
@@ -380,13 +389,15 @@ export async function exportDigestToPDF(
   if (!blocks.length) throw new Error(meta.emptyMessage || 'The document is empty');
 
   const content: Content[] = [];
+  const pageWidth = contentWidthFor(paperSize);
+  const cw = pageWidth - PAGE_MARGINS[0] - PAGE_MARGINS[2];
   const hasHeading = blocks.some(b => b.type === 'heading');
   if (!hasHeading && docTitle) {
     content.push({ text: docTitle, fontSize: 16, bold: true, alignment: 'center', margin: [0, 0, 0, 6] });
-    content.push({ canvas: [{ type: 'line', x1: 0, y1: 0, x2: 515, y2: 0, lineWidth: 0.5, lineColor: '#888888' }], margin: [0, 0, 0, 8] });
+    content.push({ canvas: [{ type: 'line', x1: 0, y1: 0, x2: cw, y2: 0, lineWidth: 0.5, lineColor: '#888888' }], margin: [0, 0, 0, 8] });
   }
-  content.push(...blocksToContent(blocks, 10.5));
-  content.push({ canvas: [{ type: 'line', x1: 0, y1: 0, x2: 515, y2: 0, lineWidth: 0.5, lineColor: '#888888' }], margin: [0, 8, 0, 4] });
+  content.push(...blocksToContent(blocks, 10.5, cw));
+  content.push({ canvas: [{ type: 'line', x1: 0, y1: 0, x2: cw, y2: 0, lineWidth: 0.5, lineColor: '#888888' }], margin: [0, 8, 0, 4] });
   content.push({ columns: [{ text: 'Prepared using LexStudious PH', fontSize: 8, color: '#666666' }, { text: `Date generated: ${new Date().toLocaleDateString(undefined,{year:'numeric',month:'long',day:'numeric'})}`, fontSize: 8, color: '#666666', alignment: 'right' }] });
 
   const doc: TDocumentDefinitions = {
@@ -532,10 +543,11 @@ function getAutoTextLayout(digest: CaseDigestPdfData, profile?: DigestPdfProfile
   return { bodyFontSize, titleFontSize, sectionGap, metaFontSize, infoFontSize, sectionTitleSize };
 }
 
-function sectionHeading(title: string, size: number): Content[] {
+function sectionHeading(title: string, size: number, contentWidth?: number): Content[] {
+  const lineW = contentWidth || 450;
   return [
     { text: title.toUpperCase(), fontSize: size, bold: true, margin: [0, 2, 0, 2] } as any,
-    { canvas: [{ type: 'line', x1: 0, y1: 0, x2: 515, y2: 0, lineWidth: 0.5, lineColor: '#555555' }], margin: [0, 0, 0, 6] } as any,
+    { canvas: [{ type: 'line', x1: 0, y1: 0, x2: lineW, y2: 0, lineWidth: 0.5, lineColor: '#555555' }], margin: [0, 0, 0, 6] } as any,
   ];
 }
 
@@ -570,16 +582,18 @@ export async function exportCaseDigestToPDF(
   const title = (digest.case_title || 'Untitled Case').trim();
   const docTitle = title || 'Case Digest';
   const content: Content[] = [];
+  const pageWidth = contentWidthFor(paperSize);
+  const cw = pageWidth - PAGE_MARGINS[0] - PAGE_MARGINS[2];
 
   // Masthead
   content.push({ text: 'CASE DIGEST  |  PHILIPPINE JURISPRUDENCE', fontSize: 8.5, color: '#555555', alignment: 'center', margin: [0, 0, 0, 4] });
-  content.push({ canvas: [{ type: 'line', x1: 0, y1: 0, x2: 515, y2: 0, lineWidth: 0.6, lineColor: '#000000' }], margin: [0, 0, 0, 8] });
+  content.push({ canvas: [{ type: 'line', x1: 0, y1: 0, x2: cw, y2: 0, lineWidth: 0.6, lineColor: '#000000' }], margin: [0, 0, 0, 8] });
   content.push({ text: title.toUpperCase(), fontSize: layout.titleFontSize, bold: true, alignment: 'center', margin: [10, 0, 10, 4] });
   if (digest.gr_number?.trim()) content.push({ text: String(digest.gr_number).trim(), fontSize: layout.metaFontSize, alignment: 'center', color: '#333333', margin: [0, 0, 0, 2] });
   const metaParts = [digest.decision_date ? `Promulgated: ${formatDate(digest.decision_date)}` : '', digest.ponente ? `Ponente: ${String(digest.ponente).trim()}` : ''].filter(Boolean);
   if (metaParts.length) content.push({ text: metaParts.join('   |   '), fontSize: layout.metaFontSize, alignment: 'center', color: '#333333', margin: [0, 0, 0, 4] });
-  content.push({ canvas: [{ type: 'line', x1: 0, y1: 0, x2: 515, y2: 0, lineWidth: 1, lineColor: '#000000' }], margin: [0, 0, 0, 1] });
-  content.push({ canvas: [{ type: 'line', x1: 0, y1: 0, x2: 515, y2: 0, lineWidth: 0.4, lineColor: '#000000' }], margin: [0, 0, 0, 8] });
+  content.push({ canvas: [{ type: 'line', x1: 0, y1: 0, x2: cw, y2: 0, lineWidth: 1, lineColor: '#000000' }], margin: [0, 0, 0, 1] });
+  content.push({ canvas: [{ type: 'line', x1: 0, y1: 0, x2: cw, y2: 0, lineWidth: 0.4, lineColor: '#000000' }], margin: [0, 0, 0, 8] });
 
   // Case info block
   const infoRows: Array<[string, string]> = [];
@@ -703,7 +717,7 @@ export async function exportCaseDigestToPDF(
   }
 
   // End mark
-  content.push({ canvas: [{ type: 'line', x1: 0, y1: 0, x2: 515, y2: 0, lineWidth: 0.4, lineColor: '#888888' }], margin: [0, 6, 0, 4] });
+  content.push({ canvas: [{ type: 'line', x1: 0, y1: 0, x2: cw, y2: 0, lineWidth: 0.4, lineColor: '#888888' }], margin: [0, 6, 0, 4] });
   content.push({ columns: [{ text: 'Prepared using LexStudious PH', fontSize: 8, color: '#666666' }, { text: `Date generated: ${new Date().toLocaleDateString(undefined,{year:'numeric',month:'long',day:'numeric'})}`, fontSize: 8, color: '#666666', alignment: 'right' }] });
 
   const doc: TDocumentDefinitions = {
@@ -722,7 +736,7 @@ export async function exportCaseDigestToPDF(
       margin: [72, 28, 72, 0],
       stack: [
         { columns: [{ text: docTitle.toUpperCase(), fontSize: 8, color: '#666666' }, { text: (digest.gr_number || '').trim(), fontSize: 8, color: '#666666', alignment: 'right' }] },
-        { canvas: [{ type: 'line', x1: 0, y1: 0, x2: 515, y2: 0, lineWidth: 0.4, lineColor: '#aaaaaa' }], margin: [0, 2, 0, 0] } as any,
+        { canvas: [{ type: 'line', x1: 0, y1: 0, x2: cw, y2: 0, lineWidth: 0.4, lineColor: '#aaaaaa' }], margin: [0, 2, 0, 0] } as any,
       ],
     }) : ({ text: '', margin: [0, 0, 0, 0] }),
     content,
