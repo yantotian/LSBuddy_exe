@@ -251,7 +251,7 @@ function blocksToContent(blocks: Block[], baseFontSize: number): Content[] {
   for (const block of blocks) {
     if (block.type === 'heading') {
       const size = block.level === 1 ? baseFontSize + 4 : block.level === 2 ? baseFontSize + 2 : baseFontSize + 0.5;
-      out.push(textNode(block.runs.map(r => ({ ...r, bold: true })), { fontSize: size, bold: true, alignment: block.align || 'left', margin: [0, 2, 0, 4] }) as any);
+      out.push(textNode(block.runs.map(r => ({ ...r, bold: true })), { fontSize: size, bold: true, alignment: block.align || 'left', margin: [0, 2, 0, 4], unbreakable: true }) as any);
     } else if (block.type === 'paragraph') {
       out.push(textNode(block.runs, { fontSize: baseFontSize, alignment: block.align || 'justify', margin: [0, 0, 0, 6], lineHeight: 1.25 }) as any);
     } else if (block.type === 'list-item') {
@@ -260,7 +260,7 @@ function blocksToContent(blocks: Block[], baseFontSize: number): Content[] {
       const indent = 10 + block.level * 14;
       out.push(textNode([{ text: prefix }, ...block.runs], { fontSize: baseFontSize, margin: [indent, 0, 0, 3], lineHeight: 1.2, alignment: 'left' }) as any);
     } else if (block.type === 'blockquote') {
-      out.push({ table: { widths: ['*'], body: [[textNode(block.runs, { fontSize: baseFontSize - 0.5, color: '#444444', margin: [4, 2, 2, 2] })]] }, layout: { hLineWidth: () => 0, vLineWidth: (i: number) => i === 0 ? 1.5 : 0, vLineColor: () => '#999999', paddingLeft: () => 6, paddingRight: () => 2, paddingTop: () => 2, paddingBottom: () => 2 }, margin: [6, 2, 0, 6] } as any);
+      out.push({ table: { widths: ['*'], body: [[textNode(block.runs, { fontSize: baseFontSize - 0.5, color: '#444444', margin: [4, 2, 2, 2] })]] }, layout: { hLineWidth: () => 0, vLineWidth: (i: number) => i === 0 ? 1.5 : 0, vLineColor: () => '#999999', paddingLeft: () => 6, paddingRight: () => 2, paddingTop: () => 2, paddingBottom: () => 2 }, margin: [6, 2, 0, 6], unbreakable: true } as any);
     } else if (block.type === 'hr') {
       out.push({ canvas: [{ type: 'line', x1: 0, y1: 0, x2: 515, y2: 0, lineWidth: 0.5, lineColor: '#888888' }], margin: [0, 4, 0, 6] } as any);
     } else if (block.type === 'spacer') {
@@ -296,6 +296,7 @@ function tableToContent(rows: TableCellDef[][], baseFontSize: number): ContentTa
       paddingBottom: () => 2,
     },
     margin: [0, 2, 0, 8],
+    unbreakable: true,
   } as any;
 }
 
@@ -697,6 +698,7 @@ export async function exportCaseDigestToPDF(
       table: { widths: ['*'], body: [[{ stack: [{ text: 'PERSONAL NOTES / EXAM REMINDERS', bold: true, fontSize: 9, margin: [0,0,0,4], color: '#333333' }, ...blocksToContent(noteBlocks, 9)] as any, margin: [4,4,4,4] }]] },
       layout: { hLineWidth: () => 0.5, vLineWidth: () => 0.5, hLineColor: () => '#bbbbbb', vLineColor: () => '#bbbbbb', fillColor: () => '#fcfcfa' },
       margin: [0, 2, 0, 6],
+      unbreakable: true,
     } as any);
   }
 

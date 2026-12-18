@@ -409,6 +409,16 @@
     page-break-inside: avoid !important;
   }
 
+  p, h1, h2, h3, h4, h5, h6, li, blockquote, td, th {
+    widows: 2 !important;
+    orphans: 2 !important;
+  }
+
+  h1, h2, h3, h4, h5, h6 {
+    page-break-after: avoid !important;
+    break-after: avoid !important;
+  }
+
   @page {
     size: auto;
     margin: 20mm 15mm 20mm 15mm;
