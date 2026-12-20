@@ -490,7 +490,7 @@ export default function SettingsPage() {
               <CardTitle className="text-xl font-serif">Document Formatting & Export Preferences</CardTitle>
             </div>
             <CardDescription>
-              Configure the default appearance and typography for generated PDFs and print-ready case digests.
+              Configure the default typography and layout for case digest PDF exports and the on-screen digest preview. Other exports (codal compilations, notes, schedules) use fixed defaults.
             </CardDescription>
           </CardHeader>
           <form onSubmit={handleSavePreferences}>
@@ -510,7 +510,7 @@ export default function SettingsPage() {
                       <SelectItem value="Arial">Arial (Clean Sans-Serif)</SelectItem>
                     </SelectContent>
                   </Select>
-                  <p className="text-[11px] text-muted-foreground">Standardized font for generated PDF and print outputs.</p>
+                  <p className="text-[11px] text-muted-foreground">Bundled with the app and embedded in every generated PDF — identical in the preview, even offline.</p>
                 </div>
 
                 <div className="space-y-2">
@@ -526,6 +526,7 @@ export default function SettingsPage() {
                       <SelectItem value="16px">16px (Large Readability)</SelectItem>
                     </SelectContent>
                   </Select>
+                  <p className="text-[11px] text-muted-foreground">Long digests are auto-tuned slightly smaller to fit page breaks cleanly.</p>
                 </div>
               </div>
 
@@ -542,6 +543,7 @@ export default function SettingsPage() {
                       <SelectItem value="Legal">Legal (8.5 × 14 in - Long)</SelectItem>
                     </SelectContent>
                   </Select>
+                  <p className="text-[11px] text-muted-foreground">Applied to digest PDFs and the digest print view.</p>
                 </div>
 
                 <div className="space-y-2">
@@ -557,6 +559,7 @@ export default function SettingsPage() {
                       <SelectItem value="2.0">2.0 (Double Spaced)</SelectItem>
                     </SelectContent>
                   </Select>
+                  <p className="text-[11px] text-muted-foreground">Controls leading in both the exported PDF and the preview.</p>
                 </div>
 
                 <div className="space-y-2">
@@ -570,9 +573,11 @@ export default function SettingsPage() {
                       <SelectItem value="fir">Facts-Issue-Ruling (FIR)</SelectItem>
                       <SelectItem value="fird">Facts-Issue-Ruling-Doctrine (FIRD)</SelectItem>
                       <SelectItem value="recitation">Recitation Quick Format</SelectItem>
+                      <SelectItem value="law_student">Law Student Case Brief (Batiquin Format)</SelectItem>
                       <SelectItem value="custom">Custom Format</SelectItem>
                     </SelectContent>
                   </Select>
+                  <p className="text-[11px] text-muted-foreground">Used when creating new digests; each digest keeps its own selected template.</p>
                 </div>
               </div>
 
@@ -581,7 +586,7 @@ export default function SettingsPage() {
                   <div className="space-y-0.5">
                     <Label className="text-sm font-medium">Omit Empty Sections</Label>
                     <p className="text-xs text-muted-foreground">
-                      When enabled, headings for unpopulated fields (e.g. Procedural History or Application) are excluded from the exported PDF or print view.
+                      When enabled, headings for unpopulated fields (e.g. Procedural History or Application) are excluded from the exported PDF and print view. When disabled, they appear with a placeholder entry.
                     </p>
                   </div>
                   <Switch
@@ -592,9 +597,9 @@ export default function SettingsPage() {
 
                 <div className="flex items-center justify-between">
                   <div className="space-y-0.5">
-                    <Label className="text-sm font-medium">Include Personal Recitation Notes in Export</Label>
+                    <Label className="text-sm font-medium">Include Personal Notes in Export</Label>
                     <p className="text-xs text-muted-foreground">
-                      Whether recitation pointers, professor quirks, and mnemonics appear in the printed case digest.
+                      Whether the “Personal Notes / Exam Reminders” block (recitation pointers, professor quirks, mnemonics) appears in the exported digest.
                     </p>
                   </div>
                   <Switch

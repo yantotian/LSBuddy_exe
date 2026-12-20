@@ -41,48 +41,115 @@ type Block =
   | { type: 'spacer'; size?: number };
 type TableCellDef = { runs: InlineRun[]; header?: boolean };
 
-const FONT_FILES = {
-  normal: 'NotoSans-Regular.ttf',
-  bold: 'NotoSans-Bold.ttf',
-  italics: 'NotoSans-Italic.ttf',
-  bolditalics: 'NotoSans-BoldItalic.ttf',
-} as const;
+type FontFileKey = 'normal' | 'bold' | 'italics' | 'bolditalics';
 
-let fontsReady: Promise<void> | null = null;
-const fontData: Partial<Record<keyof typeof FONT_FILES, ArrayBuffer>> = {};
+const FONT_FAMILIES: Record<string, Record<FontFileKey, string>> = {
+  NotoSans: {
+    normal: 'NotoSans-Regular.ttf',
+    bold: 'NotoSans-Bold.ttf',
+    italics: 'NotoSans-Italic.ttf',
+    bolditalics: 'NotoSans-BoldItalic.ttf',
+  },
+  PlayfairDisplay: {
+    normal: 'PlayfairDisplay-Regular.ttf',
+    bold: 'PlayfairDisplay-Bold.ttf',
+    italics: 'PlayfairDisplay-Italic.ttf',
+    bolditalics: 'PlayfairDisplay-BoldItalic.ttf',
+  },
+  Tinos: {
+    normal: 'Tinos-Regular.ttf',
+    bold: 'Tinos-Bold.ttf',
+    italics: 'Tinos-Italic.ttf',
+    bolditalics: 'Tinos-BoldItalic.ttf',
+  },
+  Gelasio: {
+    normal: 'Gelasio-Regular.ttf',
+    bold: 'Gelasio-Bold.ttf',
+    italics: 'Gelasio-Italic.ttf',
+    bolditalics: 'Gelasio-BoldItalic.ttf',
+  },
+  EBGaramond: {
+    normal: 'EBGaramond-Regular.ttf',
+    bold: 'EBGaramond-Bold.ttf',
+    italics: 'EBGaramond-Italic.ttf',
+    bolditalics: 'EBGaramond-BoldItalic.ttf',
+  },
+  Arimo: {
+    normal: 'Arimo-Regular.ttf',
+    bold: 'Arimo-Bold.ttf',
+    italics: 'Arimo-Italic.ttf',
+    bolditalics: 'Arimo-BoldItalic.ttf',
+  },
+};
 
-async function ensureFonts(): Promise<void> {
-  if (!fontsReady) {
-    fontsReady = (async () => {
-      await Promise.all((Object.entries(FONT_FILES) as [keyof typeof FONT_FILES, string][]).map(async ([key, file]) => {
-        if (fontData[key]) return;
+// Maps the profile's preferred_font value to a bundled font family above.
+const PREFERRED_FONT_FAMILIES: Record<string, string> = {
+  PlayfairDisplay: 'PlayfairDisplay',
+  'Times New Roman': 'Tinos',
+  Georgia: 'Gelasio',
+  Garamond: 'EBGaramond',
+  Arial: 'Arimo',
+};
+
+const loadedFamilies = new Map<string, Record<FontFileKey, ArrayBuffer>>();
+const inFlightLoads = new Map<string, Promise<boolean>>();
+
+async function loadFontFamily(name: string): Promise<boolean> {
+  if (loadedFamilies.has(name)) return true;
+  const pending = inFlightLoads.get(name);
+  if (pending) return pending;
+
+  const files = FONT_FAMILIES[name];
+  if (!files) return false;
+
+  const load = (async () => {
+    const data = {} as Record<FontFileKey, ArrayBuffer>;
+    const entries = Object.entries(files) as [FontFileKey, string][];
+    const results = await Promise.all(
+      entries.map(async ([key, file]) => {
         try {
           const url = `${(import.meta as any).env?.BASE_URL || '/'}fonts/${file}`;
           const res = await fetch(url);
-          if (!res.ok) return;
-          fontData[key] = await res.arrayBuffer();
-        } catch { /* use default Roboto fallback if unavailable */ }
-      }));
+          if (!res.ok) return null;
+          return [key, await res.arrayBuffer()] as const;
+        } catch {
+          return null;
+        }
+      })
+    );
+    if (results.some((r) => r === null)) return false;
+    for (const [key, buf] of results as ReadonlyArray<readonly [FontFileKey, ArrayBuffer]>) {
+      data[key] = buf;
+    }
+    loadedFamilies.set(name, data);
+    (pdfMake as any).fonts = { ...(pdfMake as any).fonts, [name]: data };
+    return true;
+  })().finally(() => inFlightLoads.delete(name));
 
-      const hasAll = !!(fontData.normal && fontData.bold && fontData.italics && fontData.bolditalics);
-      if (hasAll) {
-        (pdfMake as any).fonts = {
-          ...(pdfMake as any).fonts,
-          NotoSans: {
-            normal: fontData.normal,
-            bold: fontData.bold,
-            italics: fontData.italics,
-            bolditalics: fontData.bolditalics,
-          },
-        };
-      }
-    })();
-  }
-  await fontsReady;
+  inFlightLoads.set(name, load);
+  return load;
 }
 
-function hasUnicodeFont(): boolean {
-  return !!(fontData.normal && fontData.bold && fontData.italics && fontData.bolditalics);
+/**
+ * Ensures the preferred font family (and the NotoSans fallback) are registered
+ * with pdfmake. Returns the pdfmake font name to use, or '' for the built-in
+ * Roboto fallback when nothing could be loaded.
+ */
+async function ensureFonts(preferred?: string | null): Promise<string> {
+  const preferredFamily = (preferred && PREFERRED_FONT_FAMILIES[preferred]) || null;
+  if (preferredFamily && preferredFamily !== 'NotoSans') {
+    if (await loadFontFamily(preferredFamily)) return preferredFamily;
+  }
+  if (await loadFontFamily('NotoSans')) return 'NotoSans';
+  return '';
+}
+
+// Line spacing of the export currently being built (set synchronously before content generation).
+let activeLineHeight = 1.25;
+
+function parseLineSpacing(value?: string | null, fallback = 1.5): number {
+  const n = parseFloat(String(value ?? ''));
+  return Number.isFinite(n) && n >= 1 && n <= 3 ? n : fallback;
 }
 
 function decodeEntities(text: string): string {
@@ -261,12 +328,12 @@ function blocksToContent(blocks: Block[], baseFontSize: number, contentWidth?: n
       const size = block.level === 1 ? baseFontSize + 4 : block.level === 2 ? baseFontSize + 2 : baseFontSize + 0.5;
       out.push(textNode(block.runs.map(r => ({ ...r, bold: true })), { fontSize: size, bold: true, alignment: block.align || 'left', margin: [0, 2, 0, 4], unbreakable: true }) as any);
     } else if (block.type === 'paragraph') {
-      out.push(textNode(block.runs, { fontSize: baseFontSize, alignment: block.align || 'justify', margin: [0, 0, 0, 6], lineHeight: 1.25 }) as any);
+      out.push(textNode(block.runs, { fontSize: baseFontSize, alignment: block.align || 'justify', margin: [0, 0, 0, 6], lineHeight: activeLineHeight }) as any);
     } else if (block.type === 'list-item') {
       // Represent lists as indented paragraphs with bullet/number prefix (keeps real text and numbering).
       const prefix = block.ordered ? `${block.index}. ` : '? ';
       const indent = 10 + block.level * 14;
-      out.push(textNode([{ text: prefix }, ...block.runs], { fontSize: baseFontSize, margin: [indent, 0, 0, 3], lineHeight: 1.2, alignment: 'left' }) as any);
+      out.push(textNode([{ text: prefix }, ...block.runs], { fontSize: baseFontSize, margin: [indent, 0, 0, 3], lineHeight: activeLineHeight, alignment: 'left' }) as any);
     } else if (block.type === 'blockquote') {
       out.push({ table: { widths: ['*'], body: [[textNode(block.runs, { fontSize: baseFontSize - 0.5, color: '#444444', margin: [4, 2, 2, 2] })]] }, layout: { hLineWidth: () => 0, vLineWidth: (i: number) => i === 0 ? 1.5 : 0, vLineColor: () => '#999999', paddingLeft: () => 6, paddingRight: () => 2, paddingTop: () => 2, paddingBottom: () => 2 }, margin: [6, 2, 0, 6], unbreakable: true } as any);
     } else if (block.type === 'hr') {
@@ -326,14 +393,21 @@ export function sanitizeFileName(caseTitle: string, grNumber?: string | null, su
   return `${parts.filter(Boolean).join('_') || 'Document'}.pdf`;
 }
 
-export function triggerBrowserPrint(elementId?: string): void {
+const PRINT_PAGE_SIZES: Record<string, string> = { A4: 'A4', Letter: 'letter', Legal: 'legal' };
+
+export function triggerBrowserPrint(
+  elementId?: string,
+  options?: { paperSize?: string | null }
+): void {
+  const pageSize = options?.paperSize ? PRINT_PAGE_SIZES[options.paperSize] : undefined;
+  const pageStyle = pageSize ? `<style>@page { size: ${pageSize}; }</style>` : '';
   if (!elementId) { window.print(); return; }
   const element = document.getElementById(elementId);
   if (!element) { window.print(); return; }
   const printWindow = window.open('', '_blank', 'width=900,height=700');
   if (!printWindow) { window.print(); return; }
   const styles = Array.from(document.querySelectorAll('link[rel="stylesheet"], style')).map((n) => n.outerHTML).join('\n');
-  printWindow.document.write(`<!DOCTYPE html><html><head><meta charset="utf-8"><title>Print</title>${styles}</head><body>${element.outerHTML}</body></html>`);
+  printWindow.document.write(`<!DOCTYPE html><html><head><meta charset="utf-8"><title>Print</title>${styles}${pageStyle}</head><body>${element.outerHTML}</body></html>`);
   printWindow.document.close();
   printWindow.focus();
   const doPrint = () => { try { printWindow.print(); } finally { setTimeout(() => printWindow.close(), 300); } };
@@ -378,8 +452,8 @@ export async function exportDigestToPDF(
 ): Promise<void> {
   const element = document.getElementById(elementId) || document.getElementById('digest-printable-document') || document.getElementById('digest-preview');
   if (!element) throw new Error(meta.notFoundMessage || 'Document preview element not found for PDF export');
-  await ensureFonts();
-  const useUnicode = hasUnicodeFont();
+  const fontName = await ensureFonts();
+  activeLineHeight = 1.25;
   const docTitle = (meta.title || collectMetaFromElement(element).title || 'Document').trim();
   const grNumber = meta.grNumber?.trim() || null;
   const footerLabel = (meta.footerLabel || 'LexStudious PH').trim();
@@ -403,7 +477,7 @@ export async function exportDigestToPDF(
   const doc: TDocumentDefinitions = {
     pageSize: PAGE_SIZES[paperSize] || 'A4',
     pageMargins: PAGE_MARGINS,
-    defaultStyle: { ...(useUnicode ? { font: 'NotoSans' } : {}), fontSize: 10.5, lineHeight: 1.25, color: '#111111' } as any,
+    defaultStyle: { ...(fontName ? { font: fontName } : {}), fontSize: 10.5, lineHeight: activeLineHeight, color: '#111111' } as any,
     info: { title: docTitle, author, subject, creator: author },
     footer: (currentPage: number, pageCount: number) => ({
       margin: [72, 10, 72, 0],
@@ -526,7 +600,7 @@ function getAutoTextLayout(digest: CaseDigestPdfData, profile?: DigestPdfProfile
   const authorityCount = (digest.authorities || []).length;
   const density = totalChars + issueCount * 350 + authorityCount * 180;
   const hasExplicitSize = !!profile?.preferred_font_size?.trim();
-  const baseSize = Math.max(10, Math.min(13, parseFloat(profile?.preferred_font_size || '11') || 11));
+  const baseSize = Math.max(10, Math.min(16, parseFloat(profile?.preferred_font_size || '11') || 11));
   let bodyFontSize = baseSize;
   let sectionGap = 6;
   let metaFontSize = 9.5;
@@ -534,7 +608,7 @@ function getAutoTextLayout(digest: CaseDigestPdfData, profile?: DigestPdfProfile
   let sectionTitleSize = 10.5;
   if (density > 24000) { bodyFontSize = hasExplicitSize ? Math.max(9.5, baseSize - 0.75) : 9.75; sectionGap = 4; metaFontSize = 8.75; infoFontSize = 8.5; sectionTitleSize = 10; }
   else if (density > 15000) { bodyFontSize = hasExplicitSize ? Math.max(10, baseSize - 0.5) : 10.25; sectionGap = 5; metaFontSize = 9; infoFontSize = 8.75; sectionTitleSize = 10.25; }
-  else if (density < 2500) { bodyFontSize = hasExplicitSize ? Math.min(12.5, baseSize + 0.5) : 11.5; sectionGap = 8; metaFontSize = 10; infoFontSize = 9.25; sectionTitleSize = 11; }
+  else if (density < 2500) { bodyFontSize = hasExplicitSize ? Math.min(16, baseSize + 0.5) : 11.5; sectionGap = 8; metaFontSize = 10; infoFontSize = 9.25; sectionTitleSize = 11; }
   const titleLen = (digest.case_title || '').trim().length;
   let titleFontSize = 16;
   if (titleLen > 140) titleFontSize = 12.5; else if (titleLen > 100) titleFontSize = 13.5; else if (titleLen > 70) titleFontSize = 14.5; else if (titleLen > 45) titleFontSize = 15.5;
@@ -574,11 +648,11 @@ export async function exportCaseDigestToPDF(
   paperSize: 'A4' | 'Letter' | 'Legal' = 'A4',
   profile?: DigestPdfProfile | null
 ): Promise<void> {
-  await ensureFonts();
-  const useUnicode = hasUnicodeFont();
+  const fontName = await ensureFonts(profile?.preferred_font);
+  activeLineHeight = parseLineSpacing(profile?.preferred_line_spacing);
   const layout = getAutoTextLayout(digest, profile);
   const bodyFontSize = layout.bodyFontSize;
-  const hideEmpty = !!profile?.hide_empty_sections;
+  const hideEmpty = !(profile?.hide_empty_sections === false || profile?.hide_empty_sections === 0);
   const title = (digest.case_title || 'Untitled Case').trim();
   const docTitle = title || 'Case Digest';
   const content: Content[] = [];
@@ -723,7 +797,7 @@ export async function exportCaseDigestToPDF(
   const doc: TDocumentDefinitions = {
     pageSize: PAGE_SIZES[paperSize] || 'A4',
     pageMargins: PAGE_MARGINS,
-    defaultStyle: { ...(useUnicode ? { font: 'NotoSans' } : {}), fontSize: bodyFontSize, lineHeight: 1.25, color: '#111111' } as any,
+    defaultStyle: { ...(fontName ? { font: fontName } : {}), fontSize: bodyFontSize, lineHeight: activeLineHeight, color: '#111111' } as any,
     info: { title: docTitle, author: 'LexStudious PH', subject: 'Case Digest', creator: 'LexStudious PH' },
     footer: (currentPage: number, pageCount: number) => ({
       margin: [72, 10, 72, 0],

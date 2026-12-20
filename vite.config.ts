@@ -60,7 +60,7 @@ export default defineConfig({
         ],
       },
       workbox: {
-        globPatterns: ["**/*.{js,css,html,ico,png,svg,webmanifest,woff2}"],
+        globPatterns: ["**/*.{js,css,html,ico,png,svg,webmanifest,woff2,ttf}"],
         cleanupOutdatedCaches: true,
         navigateFallback: `${base}index.html`,
         navigateFallbackDenylist: [/^\/api\//],

@@ -19,7 +19,7 @@ export const DigestDocumentView: React.FC<DigestDocumentViewProps> = ({
   customId = 'digest-printable-document',
   className = '',
 }) => {
-  const hideEmpty = profilePreferences?.hide_empty_sections ?? false;
+  const hideEmpty = profilePreferences?.hide_empty_sections ?? true;
   const includePersonal = profilePreferences?.include_personal_notes ?? true;
   const templateType = templateOverride || digest.template_type || 'standard';
   const argumentsContentions = (digest as any).arguments_contentions || (digest as any).arguments || '';
@@ -38,16 +38,16 @@ export const DigestDocumentView: React.FC<DigestDocumentViewProps> = ({
   const fontStyle = {
     fontFamily:
       profilePreferences?.preferred_font === 'Times New Roman'
-        ? '"Times New Roman", Times, serif'
+        ? '"Tinos", "Times New Roman", Times, serif'
         : profilePreferences?.preferred_font === 'Georgia'
-        ? 'Georgia, serif'
+        ? '"Gelasio", Georgia, serif'
         : profilePreferences?.preferred_font === 'Garamond'
-        ? 'Garamond, serif'
+        ? '"EBGaramond", Garamond, serif'
         : profilePreferences?.preferred_font === 'Arial'
-        ? 'Arial, sans-serif'
+        ? '"Arimo", Arial, sans-serif'
         : '"PlayfairDisplay", Georgia, "Times New Roman", serif',
     fontSize: profilePreferences?.preferred_font_size || '14px',
-    lineHeight: profilePreferences?.preferred_line_spacing || '1.6',
+    lineHeight: profilePreferences?.preferred_line_spacing || '1.5',
   };
 
   const hasContent = (val?: string | null) => !isRichTextEmpty(val);
@@ -207,12 +207,12 @@ export const DigestDocumentView: React.FC<DigestDocumentViewProps> = ({
             </div>
           )}
           {renderSection('VII. Ratio Decidendi / Legal Doctrines', digest.ratio_decidendi)}
-          {hasContent(digest.disposition) && renderSection('Disposition / Fallo', digest.disposition)}
+          {renderSection('Disposition / Fallo', digest.disposition)}
         </>
       ) : (
         <>
           {renderSection('I. Statement of Facts', digest.facts)}
-          {hasContent(digest.procedural_history) && renderSection('II. Procedural History', digest.procedural_history)}
+          {renderSection('II. Procedural History', digest.procedural_history)}
           {(!hideEmpty || resolvedIssues.length > 0) && (
             <div className="mb-6">
               <h3 className="font-serif font-bold text-base uppercase tracking-wider text-black border-b border-black/40 pb-1 mb-3">
@@ -236,10 +236,10 @@ export const DigestDocumentView: React.FC<DigestDocumentViewProps> = ({
               ) : <p className="text-gray-400 italic text-xs">[No legal issues specified]</p>}
             </div>
           )}
-          {hasContent(digest.ratio_decidendi) && renderSection('Ratio Decidendi (Legal Reasoning)', digest.ratio_decidendi)}
-          {hasContent(digest.doctrine) && renderSection('Legal Doctrine / Syllabi', digest.doctrine, '[&_.ql-editor]:italic')}
-          {hasContent(digest.application_analysis) && renderSection('Application & Legal Analysis', digest.application_analysis)}
-          {hasContent(digest.disposition) && renderSection('Final Court Disposition', digest.disposition)}
+          {renderSection('Ratio Decidendi (Legal Reasoning)', digest.ratio_decidendi)}
+          {renderSection('Legal Doctrine / Syllabi', digest.doctrine, '[&_.ql-editor]:italic')}
+          {renderSection('Application & Legal Analysis', digest.application_analysis)}
+          {renderSection('Final Court Disposition', digest.disposition)}
         </>
       )}
 

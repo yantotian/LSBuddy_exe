@@ -322,7 +322,7 @@ export default function CaseDigestViewPage() {
                   window.open(pdfUrl, '_blank');
                 }
               } else {
-                triggerBrowserPrint('digest-printable-document');
+                triggerBrowserPrint('digest-printable-document', { paperSize: profile?.preferred_paper_size });
               }
             }}
             className="text-xs h-8"

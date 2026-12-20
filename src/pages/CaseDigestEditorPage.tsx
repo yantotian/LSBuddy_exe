@@ -722,7 +722,7 @@ export default function CaseDigestEditorPage() {
           <Button
             variant="outline"
             size="sm"
-            onClick={() => triggerBrowserPrint('digest-printable-document')}
+            onClick={() => triggerBrowserPrint('digest-printable-document', { paperSize: profile?.preferred_paper_size })}
             className="text-xs"
           >
             <Printer className="h-3.5 w-3.5 mr-1.5" />
