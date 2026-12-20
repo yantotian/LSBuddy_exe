@@ -1,4 +1,5 @@
 import { supabase } from '@/db/client';
+import { buildCitationKey } from '@/utils/legalCitationSync';
 
 type BackupRow = Record<string, any>;
 
@@ -232,25 +233,85 @@ export async function mergeBackup(backup: ParsedBackup, userId: string): Promise
     });
   }
 
+  // Consolidate legal citations by citation_key (no duplicates) and remap digest-authority links.
+  const existingCitationRows = (await supabase.from('legal_citations').select('*').eq('user_id', userId)).data || [];
+  const citationIdByKey = new Map<string, string>();
+  for (const row of existingCitationRows as any[]) {
+    const key = row.citation_key || buildCitationKey(row);
+    if (key && row.id) citationIdByKey.set(key, String(row.id));
+  }
+  // dedupe candidate citations
+  const dedupedCitations: BackupRow[] = [];
+  for (const row of candidates.legal_citations) {
+    const key = row.citation_key || buildCitationKey(row);
+    row.citation_key = key;
+    const existingId = citationIdByKey.get(key);
+    if (existingId) {
+      // remap any authority in backup pointing to this citation row id
+      for (const a of candidates.case_digest_authorities) {
+        if (row.id && a.legal_citation_id === row.id) a.legal_citation_id = existingId;
+      }
+      result.skipped.legal_citations += 1;
+      continue;
+    }
+    citationIdByKey.set(key, String(row.id || ''));
+    dedupedCitations.push(row);
+  }
+  candidates.legal_citations = dedupedCitations;
+
+  // if authority has no legal_citation_id but matches a known citation key, link it
+  for (const a of candidates.case_digest_authorities) {
+    if (a.legal_citation_id) continue;
+    const key = buildCitationKey(a);
+    const cid = citationIdByKey.get(key);
+    if (cid) a.legal_citation_id = cid;
+  }
+
   const insertOrder: BackupTableName[] = [
     'subjects',
     'case_digests',
+    'legal_citations',
     'case_digest_issues',
     'case_digest_authorities',
     'study_notes',
     'study_tasks',
     'examinations',
-    'legal_citations',
     'study_documents',
   ];
 
   for (const table of insertOrder) {
     const rows = candidates[table];
     if (rows.length === 0) continue;
-    const { error } = await supabase.from(table).insert(rows);
+    let { error } = await supabase.from(table).insert(rows);
+    if (error && (table === 'legal_citations' || table === 'case_digest_authorities')) {
+      const msg = String((error as any)?.message || '').toLowerCase();
+      if (msg.includes('citation_key') || msg.includes('legal_citation_id')) {
+        const stripped = rows.map((r) => {
+          const n = { ...r };
+          if (table === 'legal_citations') delete n.citation_key;
+          if (table === 'case_digest_authorities') delete n.legal_citation_id;
+          return n;
+        });
+        const retry = await supabase.from(table).insert(stripped);
+        error = retry.error as any;
+      }
+    }
     if (error) {
       result.errors.push(`${TABLE_LABELS[table]}: ${error.message}`);
       continue;
+    }
+    // record inserted citation ids for later authority remap (when row had no id, we can't map; best-effort)
+    if (table === 'legal_citations') {
+      for (const r of rows) {
+        const key = r.citation_key || buildCitationKey(r);
+        if (key && r.id) citationIdByKey.set(key, String(r.id));
+      }
+      for (const a of candidates.case_digest_authorities) {
+        if (a.legal_citation_id) continue;
+        const key = buildCitationKey(a);
+        const cid = citationIdByKey.get(key);
+        if (cid) a.legal_citation_id = cid;
+      }
     }
     result.inserted[table] = rows.length;
     result.totalInserted += rows.length;

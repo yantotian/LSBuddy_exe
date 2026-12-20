@@ -126,6 +126,7 @@ export interface CaseDigestAuthority {
   relevant_provision: string | null;
   notes: string | null;
   sort_order: number;
+  legal_citation_id?: string | null;
   created_at?: string;
 }
 
@@ -186,6 +187,7 @@ export interface LegalCitation {
   provision: string | null;
   source_url: string | null;
   notes: string | null;
+  citation_key?: string | null;
   created_at: string;
   updated_at: string;
   subjects?: Subject | null;

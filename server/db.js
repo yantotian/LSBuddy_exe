@@ -144,7 +144,7 @@ export const TABLE_COLUMNS = {
   ],
   case_digest_authorities: [
     'id', 'case_digest_id', 'authority_title', 'authority_type', 'citation',
-    'relevant_provision', 'notes', 'sort_order', 'created_at',
+    'relevant_provision', 'notes', 'sort_order', 'legal_citation_id', 'created_at',
   ],
   study_notes: [
     'id', 'user_id', 'subject_id', 'case_digest_id', 'title', 'content',
@@ -160,7 +160,7 @@ export const TABLE_COLUMNS = {
   ],
   legal_citations: [
     'id', 'user_id', 'subject_id', 'authority_type', 'authority_title', 'citation',
-    'gr_number', 'decision_date', 'provision', 'source_url', 'notes',
+    'gr_number', 'decision_date', 'provision', 'source_url', 'notes', 'citation_key',
     'created_at', 'updated_at',
   ],
   study_documents: [
@@ -192,6 +192,10 @@ export const EMBEDDED_RELATIONS = {
     case_digest_issues: { childTable: 'case_digest_issues', fk: 'case_digest_id' },
     case_digest_authorities: { childTable: 'case_digest_authorities', fk: 'case_digest_id' },
     subjects: { parentTable: 'subjects', fk: 'subject_id', embed: 'subjects' },
+  },
+  case_digest_authorities: {
+    case_digests: { parentTable: 'case_digests', fk: 'case_digest_id', embed: 'case_digests' },
+    legal_citations: { parentTable: 'legal_citations', fk: 'legal_citation_id', embed: 'legal_citations' },
   },
   study_tasks: {
     subjects: { parentTable: 'subjects', fk: 'subject_id', embed: 'subjects' },

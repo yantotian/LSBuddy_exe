@@ -226,15 +226,13 @@ export function GlobalSearchDialog({ open, onOpenChange }: GlobalSearchDialogPro
             {results.citations.map((item) => (
               <CommandItem
                 key={item.id}
-                onSelect={() => handleSelect('/citations')}
+                onSelect={() => handleSelect(`/citations?citationId=${item.id}`)}
                 className="flex items-center gap-2 cursor-pointer"
               >
                 <Bookmark className="h-4 w-4 text-accent shrink-0" />
                 <div className="flex-1 min-w-0">
                   <div className="font-medium truncate">{item.authority_title}</div>
-                  <div className="text-[11px] text-muted-foreground truncate">
-                    {item.provision || item.citation}
-                  </div>
+                  <div className="text-[11px] text-muted-foreground truncate">{item.provision || item.citation}</div>
                 </div>
               </CommandItem>
             ))}

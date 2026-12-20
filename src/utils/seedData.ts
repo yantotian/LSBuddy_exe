@@ -125,7 +125,7 @@ Furthermore, timber license agreements are not contracts, properties, or propert
         ]);
 
         // Legal Authorities
-        await supabase.from('case_digest_authorities').insert([
+        const oposaAuth = [
           {
             case_digest_id: oposaDigest.id,
             authority_title: '1987 Philippine Constitution',
@@ -144,7 +144,22 @@ Furthermore, timber license agreements are not contracts, properties, or propert
             notes: 'Basis for locus standi of minors representing current and unborn generations.',
             sort_order: 2,
           },
-        ]);
+        ];
+        const oposaAuthRows: any[] = [];
+        for (const a of oposaAuth) {
+          let legal_citation_id: string | null = null;
+          try {
+            const { ensureCanonicalLegalCitation } = await import('@/utils/legalCitationSync');
+            const canon = await ensureCanonicalLegalCitation(supabase as any, userId, { ...a, subject_id: constiSub.id, provision: a.relevant_provision });
+            legal_citation_id = canon?.id || null;
+          } catch { /* ignore */ }
+          oposaAuthRows.push({ ...a, legal_citation_id });
+        }
+        const { error: oposaAuthErr } = await supabase.from('case_digest_authorities').insert(oposaAuthRows);
+        if (oposaAuthErr) {
+          const msg = String((oposaAuthErr as any)?.message || '').toLowerCase();
+          await supabase.from('case_digest_authorities').insert(msg.includes('legal_citation_id') ? oposaAuthRows.map(({ legal_citation_id, ...r }) => r) : oposaAuthRows);
+        }
       }
     }
 
@@ -248,8 +263,8 @@ Furthermore, timber license agreements are not contracts, properties, or propert
       },
     ]);
 
-    // 7. Insert Legal Citations
-    await supabase.from('legal_citations').insert([
+    // 7. Insert Legal Citations (canonical; avoid duplicates on reruns)
+    const seedCitations = [
       {
         user_id: userId,
         subject_id: constiSub?.id || null,
@@ -280,7 +295,13 @@ Furthermore, timber license agreements are not contracts, properties, or propert
         notes: 'Elements: 1. Unlawful aggression (indispensable); 2. Reasonable necessity of the means employed; 3. Lack of sufficient provocation on the part of the person defending himself.',
         source_url: 'https://elibrary.judiciary.gov.ph/thebookshelf/showdocs/2/1908',
       },
-    ]);
+    ];
+    try {
+      const { ensureCanonicalLegalCitation } = await import('@/utils/legalCitationSync');
+      for (const c of seedCitations) await ensureCanonicalLegalCitation(supabase as any, userId, c as any);
+    } catch {
+      await supabase.from('legal_citations').insert(seedCitations as any);
+    }
 
     // 8. Insert Study Notes
     await supabase.from('study_notes').insert([
