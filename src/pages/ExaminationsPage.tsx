@@ -1,27 +1,26 @@
-import { useState, useEffect } from 'react';
-import { useSearchParams } from 'react-router-dom';
-import { useAuth } from '@/contexts/AuthContext';
-import { fetchSubjects, supabase } from '@/db/client';
-import type { Examination, Subject, ExamType, ExamStatus } from '@/types/database';
-import { Card, CardContent, CardDescription, CardHeader, CardTitle, CardFooter } from '@/components/ui/card';
-import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
-import { Textarea } from '@/components/ui/textarea';
-import { Label } from '@/components/ui/label';
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
-import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from '@/components/ui/alert-dialog';
-import { Badge } from '@/components/ui/badge';
-import { EmptyState } from '@/components/common/EmptyState';
-import { ExamCalendar } from '@/components/subjects/ExamCalendar';
-import { toast } from 'sonner';
 import {
+  CalendarDays,
+  Edit2,
   Plus,
   Trash2,
-  Edit2,
-  List,
-  CalendarDays,
 } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
+import { toast } from 'sonner';
+import { EmptyState } from '@/components/common/EmptyState';
+import { ExamScheduleDialog } from '@/components/subjects/ExamScheduleDialog';
+import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from '@/components/ui/alert-dialog';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from '@/components/ui/card';
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { Textarea } from '@/components/ui/textarea';
+import { useAuth } from '@/contexts/AuthContext';
+import { fetchSubjects, supabase } from '@/db/client';
+import type { Examination, ExamStatus, ExamType, Subject } from '@/types/database';
 
 export default function ExaminationsPage() {
   const { user } = useAuth();
@@ -32,11 +31,8 @@ export default function ExaminationsPage() {
   const [subjects, setSubjects] = useState<Subject[]>([]);
   const [loading, setLoading] = useState(true);
 
-  // Calendar view
-  const [view, setView] = useState<'list' | 'calendar'>('list');
-  const now = new Date();
-  const [calendarMonth, setCalendarMonth] = useState(now.getMonth());
-  const [calendarYear, setCalendarYear] = useState(now.getFullYear());
+  // Calendar dialog
+  const [calendarOpen, setCalendarOpen] = useState(false);
 
   // Filters
   const [selectedSubject, setSelectedSubject] = useState(initialSubject);
@@ -182,32 +178,16 @@ export default function ExaminationsPage() {
             Track midterm, final, and mock bar examination timetables and coverage areas.
           </p>
         </div>
-        <div className="flex gap-3 sm:flex-wrap items-center">
-          <div className="flex items-center gap-1 text-xs font-mono text-muted-foreground">
-            <span className={`text-foreground font-bold ${view === 'list' ? 'text-accent' : ''}`}>List</span>
-            <span className="text-[10px] opacity-60">•</span>
-            <span className={`text-foreground font-bold ${view === 'calendar' ? 'text-accent' : ''}`}>Calendar</span>
-          </div>
-          <div className="flex gap-1">
-            <Button
-              variant="ghost"
-              size="icon"
-              className="h-7 w-7"
-              onClick={() => setView('list')}
-              title="List view"
-            >
-              <List className="h-3.5 w-3.5" />
-            </Button>
-            <Button
-              variant="ghost"
-              size="icon"
-              className="h-7 w-7"
-              onClick={() => setView('calendar')}
-              title="Calendar view"
-            >
-              <CalendarDays className="h-3.5 w-3.5" />
-            </Button>
-          </div>
+        <div className="flex gap-2 self-start sm:self-auto">
+          <Button
+            variant="outline"
+            onClick={() => setCalendarOpen(true)}
+            disabled={filteredExams.length === 0}
+            className="self-start sm:self-auto"
+          >
+            <CalendarDays className="h-4 w-4 mr-1.5" />
+            Calendar
+          </Button>
           <Button onClick={handleOpenCreate} className="self-start sm:self-auto">
             <Plus className="h-4 w-4 mr-1.5" />
             Schedule Exam
@@ -232,144 +212,136 @@ export default function ExaminationsPage() {
         </Select>
       </div>
 
-      {/* Calendar View */}
-      {view === 'calendar' && !loading && (
-        <div className="max-w-4xl mx-auto">
-          <ExamCalendar
-            examinations={filteredExams}
-            month={calendarMonth}
-            year={calendarYear}
-            onMonthChange={(m, y) => {
-              setCalendarMonth(m);
-              setCalendarYear(y);
-            }}
-            onExamClick={(exam) => {
-              setView('list');
-              setSelectedSubject(exam.subject_id || 'all');
-              handleOpenEdit(exam);
-            }}
-          />
+      {/* List View */}
+      {loading ? (
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+          {[1, 2, 3].map((n) => (
+            <Card key={n} className="animate-pulse h-48 bg-muted/30" />
+          ))}
+        </div>
+      ) : filteredExams.length === 0 ? (
+        <EmptyState
+          iconType="calendar"
+          title="No examinations scheduled"
+          description={
+            selectedSubject !== 'all'
+              ? 'No exams found for this specific subject.'
+              : 'Record your prelims, midterms, finals, and mock bar examinations to track preparation countdowns.'
+          }
+          actionLabel="Add Exam Date"
+          onAction={handleOpenCreate}
+        />
+      ) : (
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+          {filteredExams.map((exam) => {
+            const examTime = new Date(exam.examination_date).getTime();
+            const now = new Date().getTime();
+            const daysLeft = Math.ceil((examTime - now) / (1000 * 60 * 60 * 24));
+            const isPast = daysLeft < 0;
+
+            return (
+              <Card
+                key={exam.id}
+                className="h-full flex flex-col justify-between border-border hover:shadow-md transition-shadow"
+              >
+                <div>
+                  <CardHeader className="pb-2">
+                    <div className="flex items-center justify-between">
+                      <Badge
+                        variant={isPast ? 'secondary' : 'default'}
+                        className="text-[10px] uppercase font-mono tracking-wider"
+                      >
+                        {exam.examination_type}
+                      </Badge>
+                      <span
+                        className={`text-xs font-mono font-bold ${
+                          isPast
+                            ? 'text-muted-foreground'
+                            : daysLeft <= 3
+                            ? 'text-destructive'
+                            : 'text-accent'
+                        }`}
+                      >
+                        {isPast ? 'Completed' : daysLeft === 0 ? 'Today!' : `${daysLeft} Days Left`}
+                      </span>
+                    </div>
+
+                    <CardTitle className="font-serif text-xl pt-2">
+                      {exam.subjects?.subject_name || 'General Examination'}
+                    </CardTitle>
+                    <CardDescription className="text-xs font-mono">
+                      {new Date(exam.examination_date).toLocaleDateString(undefined, {
+                        weekday: 'short',
+                        month: 'long',
+                        day: 'numeric',
+                        year: 'numeric',
+                      })}
+                    </CardDescription>
+                  </CardHeader>
+
+                  <CardContent className="space-y-3 text-xs text-muted-foreground">
+                    {exam.topics_covered && (
+                      <div className="space-y-1">
+                        <strong className="text-foreground">Syllabus Scope:</strong>
+                        <p className="line-clamp-3 leading-relaxed text-foreground/80">
+                          {exam.topics_covered}
+                        </p>
+                      </div>
+                    )}
+
+                    {exam.notes && (
+                      <div className="p-2.5 rounded bg-muted/40 border border-border/40 text-[11px] italic">
+                        {exam.notes}
+                      </div>
+                    )}
+                  </CardContent>
+                </div>
+
+                <CardFooter className="border-t border-border/60 pt-3 pb-3 flex items-center justify-between text-xs bg-muted/20">
+                  <Badge variant="outline" className="text-[10px] capitalize font-mono">
+                    {exam.status}
+                  </Badge>
+
+                  <div className="flex items-center gap-1">
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      className="h-7 w-7 text-muted-foreground hover:text-foreground"
+                      onClick={() => handleOpenEdit(exam)}
+                    >
+                      <Edit2 className="h-3.5 w-3.5" />
+                    </Button>
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      className="h-7 w-7 text-muted-foreground hover:text-destructive"
+                      onClick={() => setDeleteExamId(exam.id)}
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </Button>
+                  </div>
+                </CardFooter>
+              </Card>
+            );
+          })}
         </div>
       )}
 
-      {/* List View */}
-      {view === 'list' && (
-        <>
-          {loading ? (
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-              {[1, 2, 3].map((n) => (
-                <Card key={n} className="animate-pulse h-48 bg-muted/30" />
-              ))}
-            </div>
-          ) : filteredExams.length === 0 ? (
-            <EmptyState
-              iconType="calendar"
-              title="No examinations scheduled"
-              description={
-                selectedSubject !== 'all'
-                  ? 'No exams found for this specific subject.'
-                  : 'Record your prelims, midterms, finals, and mock bar examinations to track preparation countdowns.'
-              }
-              actionLabel="Add Exam Date"
-              onAction={handleOpenCreate}
-            />
-          ) : (
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-              {filteredExams.map((exam) => {
-                const examTime = new Date(exam.examination_date).getTime();
-                const now = new Date().getTime();
-                const daysLeft = Math.ceil((examTime - now) / (1000 * 60 * 60 * 24));
-                const isPast = daysLeft < 0;
-
-                return (
-                  <Card
-                    key={exam.id}
-                    className="h-full flex flex-col justify-between border-border hover:shadow-md transition-shadow"
-                  >
-                    <div>
-                      <CardHeader className="pb-2">
-                        <div className="flex items-center justify-between">
-                          <Badge
-                            variant={isPast ? 'secondary' : 'default'}
-                            className="text-[10px] uppercase font-mono tracking-wider"
-                          >
-                            {exam.examination_type}
-                          </Badge>
-                          <span
-                            className={`text-xs font-mono font-bold ${
-                              isPast
-                                ? 'text-muted-foreground'
-                                : daysLeft <= 3
-                                ? 'text-destructive'
-                                : 'text-accent'
-                            }`}
-                          >
-                            {isPast ? 'Completed' : daysLeft === 0 ? 'Today!' : `${daysLeft} Days Left`}
-                          </span>
-                        </div>
-
-                        <CardTitle className="font-serif text-xl pt-2">
-                          {exam.subjects?.subject_name || 'General Examination'}
-                        </CardTitle>
-                        <CardDescription className="text-xs font-mono">
-                          {new Date(exam.examination_date).toLocaleDateString(undefined, {
-                            weekday: 'short',
-                            month: 'long',
-                            day: 'numeric',
-                            year: 'numeric',
-                          })}
-                        </CardDescription>
-                      </CardHeader>
-
-                      <CardContent className="space-y-3 text-xs text-muted-foreground">
-                        {exam.topics_covered && (
-                          <div className="space-y-1">
-                            <strong className="text-foreground">Syllabus Scope:</strong>
-                            <p className="line-clamp-3 leading-relaxed text-foreground/80">
-                              {exam.topics_covered}
-                            </p>
-                          </div>
-                        )}
-
-                        {exam.notes && (
-                          <div className="p-2.5 rounded bg-muted/40 border border-border/40 text-[11px] italic">
-                            {exam.notes}
-                          </div>
-                        )}
-                      </CardContent>
-                    </div>
-
-                    <CardFooter className="border-t border-border/60 pt-3 pb-3 flex items-center justify-between text-xs bg-muted/20">
-                      <Badge variant="outline" className="text-[10px] capitalize font-mono">
-                        {exam.status}
-                      </Badge>
-
-                      <div className="flex items-center gap-1">
-                        <Button
-                          variant="ghost"
-                          size="icon"
-                          className="h-7 w-7 text-muted-foreground hover:text-foreground"
-                          onClick={() => handleOpenEdit(exam)}
-                        >
-                          <Edit2 className="h-3.5 w-3.5" />
-                        </Button>
-                        <Button
-                          variant="ghost"
-                          size="icon"
-                          className="h-7 w-7 text-muted-foreground hover:text-destructive"
-                          onClick={() => setDeleteExamId(exam.id)}
-                        >
-                          <Trash2 className="h-3.5 w-3.5" />
-                        </Button>
-                      </div>
-                    </CardFooter>
-                  </Card>
-                );
-              })}
-            </div>
-          )}
-        </>
-      )}
+      {/* Calendar Dialog */}
+      <ExamScheduleDialog
+        open={calendarOpen}
+        onOpenChange={setCalendarOpen}
+        examinations={filteredExams}
+        subjectLabel={
+          selectedSubject !== 'all'
+            ? subjects.find((s) => s.id === selectedSubject)?.subject_name
+            : undefined
+        }
+        onExamClick={(exam) => {
+          setCalendarOpen(false);
+          handleOpenEdit(exam);
+        }}
+      />
 
       {/* Modal */}
       <Dialog open={modalOpen} onOpenChange={setModalOpen}>
