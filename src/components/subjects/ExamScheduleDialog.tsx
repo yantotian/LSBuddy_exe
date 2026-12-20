@@ -52,6 +52,31 @@ function startOfToday(): Date {
   return new Date(t.getFullYear(), t.getMonth(), t.getDate());
 }
 
+/** Whole days from `today` (both floored to midnight) to `d`. Negative = past. */
+function daysFromToday(d: Date, today: Date): number {
+  return Math.round((d.getTime() - today.getTime()) / 86400000);
+}
+
+function countdownLabel(diff: number): string {
+  if (diff === 0) return 'Today';
+  if (diff === 1) return 'Tomorrow';
+  if (diff > 1) return `in ${diff}d`;
+  if (diff === -1) return '1d ago';
+  return `${-diff}d ago`;
+}
+
+function countdownTone(diff: number): string {
+  if (diff < 0) return 'text-muted-foreground';
+  if (diff <= 3) return 'text-destructive font-bold';
+  return 'text-accent font-semibold';
+}
+
+function parseDateKey(key: string): Date | null {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(key);
+  if (!m) return null;
+  return new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+}
+
 function dateKey(d: Date): string {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 }
@@ -131,6 +156,7 @@ export function ExamScheduleDialog({ open, onOpenChange, examinations, subjectLa
   const now = new Date();
   const [month, setMonth] = useState(now.getMonth());
   const [year, setYear] = useState(now.getFullYear());
+  const [selectedDate, setSelectedDate] = useState<string | null>(null);
 
   const sorted = useMemo(
     () =>
@@ -148,24 +174,43 @@ export function ExamScheduleDialog({ open, onOpenChange, examinations, subjectLa
     return d && d.getTime() >= today.getTime();
   });
   const pastCount = examinations.length - upcoming.length;
+  const nextExam = upcoming[0] ?? null;
+  const nextExamDate = nextExam ? parseExamDate(nextExam) : null;
+  const nextExamDiff = nextExamDate ? daysFromToday(nextExamDate, today) : 0;
+
+  /** Pick a sensible default selected day inside a given month. */
+  const defaultDayForMonth = (m: number, y: number): string | null => {
+    const t = startOfToday();
+    if (t.getMonth() === m && t.getFullYear() === y) return dateKey(t);
+    const inMonth = sorted.find((e) => {
+      const d = parseExamDate(e);
+      return !!d && d.getMonth() === m && d.getFullYear() === y;
+    });
+    const d = inMonth ? parseExamDate(inMonth) : null;
+    return d ? dateKey(d) : null;
+  };
 
   // When opened on a month with no exams, jump to the nearest month that has one.
   useEffect(() => {
-    if (!open || sorted.length === 0) return;
+    if (!open) return;
+    const target =
+      (upcoming.length > 0 ? parseExamDate(upcoming[0]) : sorted.length > 0 ? parseExamDate(sorted[sorted.length - 1]) : null) ?? startOfToday();
     const hasInMonth = sorted.some((e) => {
       const d = parseExamDate(e);
       return !!d && d.getMonth() === month && d.getFullYear() === year;
     });
-    if (hasInMonth) return;
-    const target =
-      upcoming.length > 0
-        ? parseExamDate(upcoming[0])
-        : parseExamDate(sorted[sorted.length - 1]);
-    if (target) {
+    if (!hasInMonth) {
       setMonth(target.getMonth());
       setYear(target.getFullYear());
     }
+    setSelectedDate(dateKey(target));
   }, [open]);
+
+  const goMonth = (m: number, y: number) => {
+    setMonth(m);
+    setYear(y);
+    setSelectedDate(defaultDayForMonth(m, y));
+  };
 
   const examsByDay = useMemo(() => {
     const map = new Map<string, Examination[]>();
@@ -200,10 +245,15 @@ export function ExamScheduleDialog({ open, onOpenChange, examinations, subjectLa
 
   const monthExamCount = days.reduce((n, d) => n + (d.inMonth ? d.exams.length : 0), 0);
 
+  // Selected-day agenda (click any day cell to inspect all of its exams).
+  const selectedDateObj = selectedDate ? parseDateKey(selectedDate) : null;
+  const selectedExams = selectedDate ? examsByDay.get(selectedDate) || [] : [];
+
   const prevMonth = month === 0 ? 11 : month - 1;
   const prevYear = month === 0 ? year - 1 : year;
   const nextMonth = month === 11 ? 0 : month + 1;
   const nextYear = month === 11 ? year + 1 : year;
+  const isCurrentMonth = month === today.getMonth() && year === today.getFullYear();
 
   const isTodayCell = (d: number, m: number, y: number) =>
     d === today.getDate() && m === today.getMonth() && y === today.getFullYear();
@@ -272,33 +322,58 @@ export function ExamScheduleDialog({ open, onOpenChange, examinations, subjectLa
         </DialogHeader>
 
         <div>
-          <div className="flex items-center justify-between pb-1">
-            <div>
-              <div className="text-base font-serif font-bold text-foreground">
+          {/* Next exam countdown banner */}
+          {nextExam && nextExamDate && (
+            <div className="mb-3 rounded-xl border border-accent/40 bg-accent/10 px-3 py-2.5 text-xs flex items-start gap-2">
+              <CalendarDays className="h-4 w-4 text-accent shrink-0 mt-0.5" />
+              <div className="leading-relaxed">
+                <span className="font-semibold text-foreground">Next exam:</span>{' '}
+                {typeLabel(nextExam.examination_type)} — {nextExam.subjects?.subject_name || 'General Examination'} on{' '}
+                {nextExamDate.toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' })}{' '}
+                <span className={`font-mono font-bold ${countdownTone(nextExamDiff)}`}>{countdownLabel(nextExamDiff)}</span>
+                {nextExam.topics_covered && (
+                  <>
+                    {' · '}
+                    <span className="text-muted-foreground">
+                      Review: {nextExam.topics_covered.length > 90 ? `${nextExam.topics_covered.slice(0, 90)}…` : nextExam.topics_covered}
+                    </span>
+                  </>
+                )}
+              </div>
+            </div>
+          )}
+
+          <div className="flex items-center justify-between pb-1 gap-2">
+            <div className="min-w-0">
+              <div className="text-base font-serif font-bold text-foreground truncate">
                 {MONTHS[month]} {year}
               </div>
               <div className="text-[11px] text-muted-foreground">
                 {monthExamCount} examination{monthExamCount === 1 ? '' : 's'} this month
               </div>
             </div>
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-2 shrink-0">
               <Button
                 variant="outline"
                 size="sm"
-                onClick={() => {
-                  setMonth(prevMonth);
-                  setYear(prevYear);
-                }}
+                onClick={() => goMonth(prevMonth, prevYear)}
+                aria-label="Previous month"
               >
                 <ChevronLeft className="h-3.5 w-3.5" />
               </Button>
               <Button
                 variant="outline"
                 size="sm"
-                onClick={() => {
-                  setMonth(nextMonth);
-                  setYear(nextYear);
-                }}
+                onClick={() => goMonth(today.getMonth(), today.getFullYear())}
+                disabled={isCurrentMonth}
+              >
+                Today
+              </Button>
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => goMonth(nextMonth, nextYear)}
+                aria-label="Next month"
               >
                 <ChevronRight className="h-3.5 w-3.5" />
               </Button>
@@ -317,15 +392,29 @@ export function ExamScheduleDialog({ open, onOpenChange, examinations, subjectLa
               {days.map((day, i) => {
                 const ex = day.exams;
                 const todayFlag = day.inMonth && isTodayCell(day.day, month, year);
+                const selectedFlag = day.inMonth && day.date === selectedDate;
                 const hasExams = ex.length > 0;
                 return (
                   <div
                     key={i}
-                    className={`border border-border/40 p-1.5 text-xs min-h-[64px] ${todayFlag ? 'bg-accent/20 ring-1 ring-accent' : ''} ${!day.inMonth ? 'text-muted-foreground bg-muted/20' : ''} flex flex-col justify-start items-start`}
+                    onClick={day.inMonth ? () => setSelectedDate(day.date) : undefined}
+                    className={`border border-border/40 p-1.5 text-xs min-h-[64px] ${
+                      selectedFlag
+                        ? 'bg-accent/15 ring-1 ring-accent'
+                        : todayFlag
+                        ? 'bg-accent/20 ring-1 ring-accent'
+                        : ''
+                    } ${!day.inMonth ? 'text-muted-foreground bg-muted/20' : 'cursor-pointer hover:brightness-[0.97]'} flex flex-col justify-start items-start`}
                   >
                     {day.inMonth && (
                       <div className="flex items-center justify-between w-full mb-1">
-                        <span className={`font-semibold ${todayFlag ? 'text-accent font-bold' : 'text-foreground'}`}>{day.day}</span>
+                        <span
+                          className={`font-semibold ${
+                            selectedFlag || todayFlag ? 'text-accent font-bold' : 'text-foreground'
+                          }`}
+                        >
+                          {day.day}
+                        </span>
                         {hasExams && (
                           <span className="text-[9px] font-mono font-bold px-1.5 py-0.5 rounded bg-accent text-accent-foreground">
                             {ex.length}
@@ -338,7 +427,9 @@ export function ExamScheduleDialog({ open, onOpenChange, examinations, subjectLa
                         {ex.slice(0, 3).map((e) => {
                           const subjectName = e.subjects?.subject_name || 'General Examination';
                           const color = e.subjects?.color_tag || '#8B1E1E';
-                          const isPast = (parseExamDate(e)?.getTime() ?? 0) < today.getTime();
+                          const examDate = parseExamDate(e);
+                          const diff = examDate ? daysFromToday(examDate, today) : 0;
+                          const isPast = diff < 0;
                           return (
                             <button
                               key={e.id}
@@ -347,7 +438,14 @@ export function ExamScheduleDialog({ open, onOpenChange, examinations, subjectLa
                               className={`w-full text-left rounded-lg border-l px-1.5 py-1 transition-opacity hover:opacity-80 ${isPast ? 'opacity-60' : ''}`}
                               style={{ borderLeftColor: color, background: `${color}14` }}
                             >
-                              <div className="font-mono font-semibold text-[9px] uppercase tracking-wide">{typeLabel(e.examination_type)}</div>
+                              <div className="flex items-center justify-between gap-1">
+                                <span className="font-mono font-semibold text-[9px] uppercase tracking-wide truncate">
+                                  {typeLabel(e.examination_type)}
+                                </span>
+                                <span className={`text-[8.5px] font-bold shrink-0 ${countdownTone(diff)}`}>
+                                  {countdownLabel(diff)}
+                                </span>
+                              </div>
                               <div className="text-[9px] truncate text-foreground/80 leading-tight">{subjectName}</div>
                               {e.status !== 'scheduled' && (
                                 <div
@@ -360,7 +458,7 @@ export function ExamScheduleDialog({ open, onOpenChange, examinations, subjectLa
                           );
                         })}
                         {ex.length > 3 && (
-                          <div className="text-[9px] text-muted-foreground italic ml-1">+{ex.length - 3} more</div>
+                          <div className="text-[9px] text-muted-foreground italic ml-1">+{ex.length - 3} more below</div>
                         )}
                       </div>
                     )}
@@ -369,6 +467,69 @@ export function ExamScheduleDialog({ open, onOpenChange, examinations, subjectLa
               })}
             </div>
           </div>
+
+          {/* Selected-day agenda: full details for the clicked day */}
+          {selectedDate && selectedDateObj && (
+            <div className="mt-3 rounded-xl border border-border bg-card overflow-hidden">
+              <div className="px-3 py-2 bg-muted/60 border-b border-border flex items-center justify-between gap-2">
+                <div className="font-serif font-bold text-sm">
+                  {selectedDateObj.toLocaleDateString(undefined, {
+                    weekday: 'long',
+                    month: 'long',
+                    day: 'numeric',
+                    year: 'numeric',
+                  })}
+                </div>
+                <div className="text-[11px] text-muted-foreground shrink-0">
+                  {selectedExams.length} exam{selectedExams.length === 1 ? '' : 's'}
+                </div>
+              </div>
+              <div className="p-2 space-y-2">
+                {selectedExams.length === 0 ? (
+                  <p className="text-xs text-muted-foreground px-1 py-1">
+                    No examinations on this day — click another day to check.
+                  </p>
+                ) : (
+                  selectedExams.map((e) => {
+                    const subjectName = e.subjects?.subject_name || 'General Examination';
+                    const courseCode = e.subjects?.course_code;
+                    const color = e.subjects?.color_tag || '#8B1E1E';
+                    const examDate = parseExamDate(e)!;
+                    const diff = daysFromToday(examDate, today);
+                    return (
+                      <button
+                        key={e.id}
+                        type="button"
+                        onClick={() => onExamClick?.(e)}
+                        className="w-full text-left rounded-lg border-l px-2.5 py-2 text-xs transition-opacity hover:opacity-80"
+                        style={{ borderLeftColor: color, background: `${color}14` }}
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-mono font-semibold text-[11px] uppercase">
+                            {typeLabel(e.examination_type)}
+                          </span>
+                          <span className={`text-[11px] font-bold ${countdownTone(diff)}`}>{countdownLabel(diff)}</span>
+                        </div>
+                        <div className="font-medium leading-tight mt-0.5">
+                          {subjectName}
+                          {courseCode ? ` (${courseCode})` : ''}
+                        </div>
+                        {e.topics_covered && (
+                          <div className="text-[11px] text-muted-foreground mt-0.5 line-clamp-2">
+                            Review: {e.topics_covered}
+                          </div>
+                        )}
+                        <div className="flex items-center gap-2 mt-1 text-[10px] text-muted-foreground">
+                          <span className="capitalize font-mono">{statusLabel(e.status)}</span>
+                          {e.notes && <span className="truncate">• {e.notes}</span>}
+                        </div>
+                      </button>
+                    );
+                  })
+                )}
+              </div>
+            </div>
+          )}
 
           {upcoming.length > 0 && (
             <div className="mt-3 rounded-xl border border-border bg-muted/40 px-3 py-2.5">
@@ -379,9 +540,11 @@ export function ExamScheduleDialog({ open, onOpenChange, examinations, subjectLa
                 {upcoming.slice(0, 8).map((e) => {
                   const d = parseExamDate(e)!;
                   const subjectName = e.subjects?.subject_name || 'General Examination';
+                  const diff = daysFromToday(d, today);
                   return (
                     <span key={e.id} className="rounded-full border border-border bg-card px-2.5 py-1 text-[11px]">
-                      {MONTHS[d.getMonth()].slice(0, 3)} {d.getDate()} • {typeLabel(e.examination_type)} • {subjectName}
+                      {MONTHS[d.getMonth()].slice(0, 3)} {d.getDate()} • {typeLabel(e.examination_type)} • {subjectName}{' '}
+                      <span className={`font-mono font-bold ${countdownTone(diff)}`}>{countdownLabel(diff)}</span>
                     </span>
                   );
                 })}
