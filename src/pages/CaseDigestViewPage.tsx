@@ -11,7 +11,7 @@ import {
   Trash2,
 } from 'lucide-react';
 import { useEffect, useState } from 'react';
-import { useNavigate, useParams } from 'react-router-dom';
+import { useLocation, useNavigate, useParams } from 'react-router-dom';
 import { toast } from 'sonner';
 import { BarReviewDeckModal } from '@/components/digest/BarReviewDeckModal';
 import { DigestDocumentView } from '@/components/digest/DigestDocumentView';
@@ -30,6 +30,9 @@ export default function CaseDigestViewPage() {
   const { id } = useParams<{ id: string }>();
   const { user, profile } = useAuth();
   const navigate = useNavigate();
+  const location = useLocation();
+  const fromSearch = (location.state as { fromSearch?: string } | null)?.fromSearch || '';
+  const backTo = fromSearch ? `/digests${fromSearch.startsWith('?') ? fromSearch : `?${fromSearch}`}` : '/digests';
 
   const [digest, setDigest] = useState<CaseDigest | null>(null);
   const [loading, setLoading] = useState(true);
@@ -196,7 +199,7 @@ export default function CaseDigestViewPage() {
       }
 
       toast.success('Digest duplicated. Navigating to copy...');
-      navigate(`/digests/${newDigest.id}`);
+      navigate(`/digests/${newDigest.id}`, { state: { fromSearch } });
     } catch (err: any) {
       toast.error('Failed to duplicate: ' + err.message);
     }
@@ -208,7 +211,7 @@ export default function CaseDigestViewPage() {
       const { error } = await supabase.from('case_digests').delete().eq('id', digest.id);
       if (error) throw error;
       toast.success('Case digest deleted');
-      navigate('/digests');
+      navigate(backTo);
     } catch (err: any) {
       toast.error('Failed to delete digest: ' + err.message);
     }
@@ -255,7 +258,7 @@ export default function CaseDigestViewPage() {
           <Button
             variant="ghost"
             size="sm"
-            onClick={() => navigate('/digests')}
+            onClick={() => navigate(backTo)}
             className="text-xs text-muted-foreground hover:text-foreground"
           >
             <ArrowLeft className="h-4 w-4 mr-1" />
@@ -358,7 +361,7 @@ export default function CaseDigestViewPage() {
 
           <Button
             size="sm"
-            onClick={() => navigate(`/digests/${digest.id}/edit`)}
+            onClick={() => navigate(`/digests/${digest.id}/edit`, { state: { fromSearch } })}
             className="text-xs h-8 bg-primary text-primary-foreground"
           >
             <Edit className="h-3.5 w-3.5 mr-1" />

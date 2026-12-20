@@ -43,6 +43,8 @@ export default function CaseDigestEditorPage() {
 
   const { user, profile } = useAuth();
   const navigate = useNavigate();
+  const fromSearch = (location.state as { fromSearch?: string } | null)?.fromSearch || '';
+  const backToList = fromSearch ? `/digests${fromSearch.startsWith('?') ? fromSearch : `?${fromSearch}`}` : '/digests';
 
   const isEditing = Boolean(id && id !== 'new');
 
@@ -216,7 +218,7 @@ export default function CaseDigestEditorPage() {
         }
       } catch (err: any) {
         toast.error('Failed to load digest: ' + err.message);
-        navigate('/digests');
+        navigate(backToList);
       } finally {
         setLoading(false);
       }
@@ -450,7 +452,7 @@ export default function CaseDigestEditorPage() {
       );
 
       if (!isEditing && savedDigestId) {
-        navigate(`/digests/${savedDigestId}`, { replace: true });
+        navigate(`/digests/${savedDigestId}`, { replace: true, state: { fromSearch } });
       }
     } catch (err: any) {
       toast.error('Failed to save digest: ' + err.message);
@@ -655,17 +657,17 @@ export default function CaseDigestEditorPage() {
           <Button
             variant="ghost"
             size="sm"
-            onClick={() => {
-              if (isDirty && !window.confirm('You have unsaved changes. Discard and leave?')) {
-                return;
-              }
-              navigate(isEditing ? `/digests/${id}` : '/digests');
-            }}
-            className="text-xs text-muted-foreground"
-          >
-            <ArrowLeft className="h-4 w-4 mr-1" />
-            Back
-          </Button>
+              onClick={() => {
+                if (isDirty && !window.confirm('You have unsaved changes. Leave anyway?')) {
+                  return;
+                }
+                navigate(isEditing ? `/digests/${id}` : backToList, isEditing ? { state: { fromSearch } } : undefined);
+              }}
+              className="text-xs text-muted-foreground"
+            >
+              <ArrowLeft className="h-4 w-4 mr-1" />
+              Back
+            </Button>
           <div>
             <div className="flex items-center gap-2">
               <h1 className="text-2xl font-serif font-bold tracking-tight text-foreground">

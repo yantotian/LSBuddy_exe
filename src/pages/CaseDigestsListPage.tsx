@@ -30,19 +30,43 @@ import { richTextToPlainText } from '@/utils/richText';
 export default function CaseDigestsListPage() {
   const { user } = useAuth();
   const navigate = useNavigate();
-  const [searchParams] = useSearchParams();
+  const [searchParams, setSearchParams] = useSearchParams();
 
   const [digests, setDigests] = useState<CaseDigest[]>([]);
   const [subjects, setSubjects] = useState<Subject[]>([]);
   const [loading, setLoading] = useState(true);
 
-  // Filters
-  const [searchQuery, setSearchQuery] = useState('');
-  const [doctrineQuery, setDoctrineQuery] = useState('');
-  const [selectedTag, setSelectedTag] = useState<string>('all');
-  const [selectedSubject, setSelectedSubject] = useState(searchParams.get('subject_id') || 'all');
-  const [selectedStatus, setSelectedStatus] = useState('all');
-  const [onlyFavorites, setOnlyFavorites] = useState(false);
+  // Filters (URL-backed so Back/refresh preserves state)
+  const searchQuery = searchParams.get('q') || '';
+  const doctrineQuery = searchParams.get('doctrine') || '';
+  const selectedTag = searchParams.get('tag') || 'all';
+  const selectedSubject = searchParams.get('subject_id') || 'all';
+  const selectedStatus = searchParams.get('status') || 'all';
+  const onlyFavorites = searchParams.get('fav') === '1';
+
+  const updateFilters = (updates: Record<string, string | boolean | null | undefined>) => {
+    const next = new URLSearchParams(searchParams);
+    const setOrDelete = (key: string, value: string | boolean | null | undefined, defaultValue: string | boolean) => {
+      const isDefault =
+        value === undefined ||
+        value === null ||
+        value === defaultValue ||
+        (typeof value === 'string' && value.trim() === '' && defaultValue === '');
+      if (isDefault) next.delete(key);
+      else next.set(key, typeof value === 'boolean' ? (value ? '1' : '0') : value);
+    };
+    if ('q' in updates) setOrDelete('q', updates.q as string, '');
+    if ('doctrine' in updates) setOrDelete('doctrine', updates.doctrine as string, '');
+    if ('tag' in updates) setOrDelete('tag', updates.tag as string, 'all');
+    if ('subject_id' in updates) setOrDelete('subject_id', updates.subject_id as string, 'all');
+    if ('status' in updates) setOrDelete('status', updates.status as string, 'all');
+    if ('fav' in updates) setOrDelete('fav', updates.fav as boolean, false);
+    setSearchParams(next, { replace: true });
+  };
+
+  const listSearch = searchParams.toString();
+  const fromSearch = listSearch ? `?${listSearch}` : '';
+  const navState = { fromSearch };
 
   // Delete dialog state
   const [deleteDigestId, setDeleteDigestId] = useState<string | null>(null);
@@ -262,7 +286,7 @@ export default function CaseDigestsListPage() {
       }
       await fetchData();
       if (inserted?.id) {
-        navigate(`/digests/${inserted.id}/edit`);
+        navigate(`/digests/${inserted.id}/edit`, { state: navState });
       }
     } catch (err: any) {
       toast.error('Failed to upload PDF digest: ' + (err?.message || err));
@@ -336,9 +360,9 @@ export default function CaseDigestsListPage() {
             )}
             {uploadingPdf ? 'Uploading...' : 'Upload PDF Digest'}
           </Button>
-          <Button onClick={() => navigate('/digests/new')} className="self-start sm:self-auto">
+          <Button onClick={() => navigate('/digests/new', { state: navState })} className="self-start sm:self-auto">
             <Plus className="h-4 w-4 mr-1.5" />
-            Brief New Case
+            New Digest
           </Button>
         </div>
       </div>
@@ -350,13 +374,13 @@ export default function CaseDigestsListPage() {
           <Input
             placeholder="Search by title, G.R. number, doctrine, or tag..."
             value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
+            onChange={(e) => updateFilters({ q: e.target.value })}
             className="pl-9"
           />
         </div>
 
         <div className="lg:col-span-3">
-          <Select value={selectedSubject} onValueChange={setSelectedSubject}>
+            <Select value={selectedSubject} onValueChange={(v) => updateFilters({ subject_id: v })}>
             <SelectTrigger>
               <SelectValue placeholder="Filter by subject" />
             </SelectTrigger>
@@ -372,7 +396,7 @@ export default function CaseDigestsListPage() {
         </div>
 
         <div className="lg:col-span-2">
-          <Select value={selectedStatus} onValueChange={setSelectedStatus}>
+            <Select value={selectedStatus} onValueChange={(v) => updateFilters({ status: v })}>
             <SelectTrigger>
               <SelectValue placeholder="Status" />
             </SelectTrigger>
@@ -385,16 +409,16 @@ export default function CaseDigestsListPage() {
         </div>
 
         <div className="lg:col-span-2 flex items-center">
-          <Button
-            type="button"
-            variant={onlyFavorites ? 'default' : 'outline'}
-            size="sm"
-            onClick={() => setOnlyFavorites(!onlyFavorites)}
-            className="w-full text-xs h-9 justify-center"
-          >
-            <Star className={`h-3.5 w-3.5 mr-1.5 ${onlyFavorites ? 'fill-current' : ''}`} />
-            Favorites Only
-          </Button>
+            <Button
+              type="button"
+              variant={onlyFavorites ? 'default' : 'outline'}
+              size="sm"
+              onClick={() => updateFilters({ fav: !onlyFavorites })}
+              className="w-full text-xs h-9 justify-center"
+            >
+              <Star className={`h-3.5 w-3.5 mr-1.5 ${onlyFavorites ? 'fill-current' : ''}`} />
+              Favorites Only
+            </Button>
         </div>
       </div>
 
@@ -405,14 +429,14 @@ export default function CaseDigestsListPage() {
             <Search className="absolute left-3 top-2.5 h-4 w-4 text-accent" />
             <Input
               placeholder="Search legal doctrine or ratio decidendi (e.g. Intergenerational Responsibility, Due Process, Prudent Man)..."
-              value={doctrineQuery}
-              onChange={(e) => setDoctrineQuery(e.target.value)}
-              className="pl-9 text-xs h-9 bg-card"
+                value={doctrineQuery}
+                onChange={(e) => updateFilters({ doctrine: e.target.value })}
+                className="pl-9 text-xs h-9 bg-card"
             />
             {doctrineQuery && (
               <button
                 type="button"
-                onClick={() => setDoctrineQuery('')}
+                  onClick={() => updateFilters({ doctrine: '' })}
                 className="absolute right-2.5 top-2.5 text-muted-foreground hover:text-foreground"
               >
                 <X className="h-4 w-4" />
@@ -427,7 +451,7 @@ export default function CaseDigestsListPage() {
                 #{selectedTag}
                 <X
                   className="h-3 w-3 cursor-pointer hover:text-destructive"
-                  onClick={() => setSelectedTag('all')}
+                  onClick={() => updateFilters({ tag: 'all' })}
                 />
               </Badge>
             </div>
@@ -445,7 +469,7 @@ export default function CaseDigestsListPage() {
               type="button"
               variant={selectedTag === 'all' ? 'default' : 'outline'}
               size="sm"
-              onClick={() => setSelectedTag('all')}
+              onClick={() => updateFilters({ tag: 'all' })}
               className="h-6 text-[11px] px-2.5 rounded-full"
             >
               All Tags ({digests.length})
@@ -460,7 +484,7 @@ export default function CaseDigestsListPage() {
                   type="button"
                   variant={isSelected ? 'default' : 'outline'}
                   size="sm"
-                  onClick={() => setSelectedTag(isSelected ? 'all' : tag)}
+                  onClick={() => updateFilters({ tag: isSelected ? 'all' : tag })}
                   className={`h-6 text-[11px] px-2.5 rounded-full transition-all ${
                     isSelected ? 'font-semibold shadow-xs' : 'text-muted-foreground hover:text-foreground'
                   }`}
@@ -491,7 +515,7 @@ export default function CaseDigestsListPage() {
               : 'Start preparing your law school case briefs with structured issues, rulings, and statutory citations.'
           }
           actionLabel="Brief New Case"
-          onAction={() => navigate('/digests/new')}
+          onAction={() => navigate('/digests/new', { state: navState })}
         />
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
@@ -503,7 +527,7 @@ export default function CaseDigestsListPage() {
               <Card
                 key={digest.id}
                 className="h-full flex flex-col justify-between hover:shadow-md transition-shadow duration-200 border-border group cursor-pointer"
-                onClick={() => navigate(`/digests/${digest.id}`)}
+                onClick={() => navigate(`/digests/${digest.id}`, { state: navState })}
               >
                 <div>
                   {/* Top Bar with Subject & Favorite */}
@@ -622,7 +646,7 @@ export default function CaseDigestsListPage() {
                       size="icon"
                       className="h-7 w-7 text-muted-foreground hover:text-foreground"
                       title="Edit Digest"
-                      onClick={() => navigate(`/digests/${digest.id}/edit`)}
+                      onClick={(e) => { e.stopPropagation(); navigate(`/digests/${digest.id}/edit`, { state: navState }); }}
                     >
                       <Edit2 className="h-3.5 w-3.5" />
                     </Button>
