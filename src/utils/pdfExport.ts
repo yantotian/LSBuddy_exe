@@ -674,7 +674,7 @@ export async function exportCaseDigestToPDF(
       if (!issues.length) content.push({ text: '[No legal issues specified]', italics: true, color: '#777777', fontSize: 9, margin: [4,0,0,2] });
       else issues.forEach((iss, idx) => {
         const issueRuns = cleanRuns(parseInline(new DOMParser().parseFromString(`<div>${iss.issue_text || ''}</div>`, 'text/html').body, {}));
-        content.push(textNode([{ text: `ISSUE ${idx + 1}: `, bold: true }, ...(issueRuns.length ? issueRuns : [{ text: '[No issue text]', italics: true }])], { fontSize: 9.5, margin: [4,0,0,2], alignment: 'justify' }) as any);
+        content.push(textNode([{ text: `ISSUE ${idx + 1}: `, bold: true }, ...(issueRuns.length ? issueRuns : [{ text: '[No issue text]', italic: true }])], { fontSize: 9.5, margin: [4,0,0,2], alignment: 'justify' }) as any);
         content.push({ text: 'RULING:', bold: true, fontSize: 8.5, color: '#555555', margin: [14,0,0,2] });
         if (!isRichTextEmpty(iss.ruling_text)) content.push(...richContent(iss.ruling_text, bodyFontSize, 14));
         else content.push({ text: '[No ruling text]', italics: true, color: '#777777', fontSize: 9, margin: [14,0,0,2] });

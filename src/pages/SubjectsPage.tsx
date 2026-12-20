@@ -32,7 +32,7 @@ export default function SubjectsPage() {
   const navigate = useNavigate();
 
   const [subjects, setSubjects] = useState<Subject[]>([]);
-  const [countsMap, setCountsMap] = useState<Record<string, { digests: number; notes: number; tasks: number; barQuestions: number; codals: number }>>({});
+  const [countsMap, setCountsMap] = useState<Record<string, { digests: number; notes: number; tasks: number; barQuestions: number; codals: number; exams: number }>>({});
   const [loading, setLoading] = useState(true);
   const [searchQuery, setSearchQuery] = useState('');
 const [filterSemester, setFilterSemester] = useState('all');
@@ -83,17 +83,19 @@ const [schoolYearFilterInitialized, setSchoolYearFilterInitialized] = useState(f
           { data: taskCounts },
           { data: barCounts },
           { data: codalCounts },
+          { data: examCounts },
         ] = await Promise.all([
           supabase.from('case_digests').select('id, subject_id').in('subject_id', subjectIds),
           supabase.from('study_notes').select('id, subject_id').in('subject_id', subjectIds),
           supabase.from('study_tasks').select('id, subject_id').in('subject_id', subjectIds),
           supabase.from('bar_questions').select('id, subject_id').in('subject_id', subjectIds),
           supabase.from('flashcards').select('id, subject_id').in('subject_id', subjectIds),
+          supabase.from('examinations').select('id, subject_id').in('subject_id', subjectIds),
         ]);
 
-        const map: Record<string, { digests: number; notes: number; tasks: number; barQuestions: number; codals: number }> = {};
+        const map: Record<string, { digests: number; notes: number; tasks: number; barQuestions: number; codals: number; exams: number }> = {};
         subjectIds.forEach((id: string) => {
-          map[id] = { digests: 0, notes: 0, tasks: 0, barQuestions: 0, codals: 0 };
+          map[id] = { digests: 0, notes: 0, tasks: 0, barQuestions: 0, codals: 0, exams: 0 };
         });
 
         digestCounts?.forEach((d: { subject_id?: string | null }) => {
@@ -110,6 +112,9 @@ const [schoolYearFilterInitialized, setSchoolYearFilterInitialized] = useState(f
         });
         codalCounts?.forEach((c: { subject_id?: string | null }) => {
           if (c.subject_id && map[c.subject_id]) map[c.subject_id].codals++;
+        });
+        examCounts?.forEach((e: { subject_id?: string | null }) => {
+          if (e.subject_id && map[e.subject_id]) map[e.subject_id].exams++;
         });
 
         setCountsMap(map);
@@ -457,6 +462,20 @@ const [schoolYearFilterInitialized, setSchoolYearFilterInitialized] = useState(f
                       <HelpCircle className="h-3.5 w-3.5" />
                       {counts.barQuestions}
                     </span>
+                    <button
+                      type="button"
+                      className={`inline-flex items-center gap-1 rounded-sm px-1 -mx-1 transition-colors ${counts.exams > 0 ? 'text-accent hover:bg-accent/10 hover:text-accent' : 'text-muted-foreground hover:bg-muted hover:text-foreground'}`}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        navigate(`/exams?subject_id=${subject.id}`);
+                      }}
+                      title={counts.exams > 0 ? `View ${counts.exams} scheduled examination${counts.exams === 1 ? '' : 's'} for ${subject.subject_name}` : `View scheduled examinations for ${subject.subject_name}`}
+                      aria-label={`View scheduled examinations for ${subject.subject_name}`}
+                    >
+                      <CalendarDays className="h-3.5 w-3.5" />
+                      <span className="font-medium">{counts.exams}</span>
+                      <span>{counts.exams === 1 ? 'Exam' : 'Exams'}</span>
+                    </button>
                     <button
                       type="button"
                       className={`inline-flex items-center gap-1 rounded-sm px-1 -mx-1 transition-colors ${counts.codals > 0 ? 'text-accent hover:bg-accent/10 hover:text-accent' : 'text-muted-foreground hover:bg-muted hover:text-foreground'}`}

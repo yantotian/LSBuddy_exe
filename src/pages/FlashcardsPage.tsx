@@ -494,10 +494,6 @@ export default function FlashcardsPage() {
     host.style.zIndex = '-1';
     const id = `codal-compilation-${Date.now()}`;
     const fieldLabel = compileField === 'all' ? 'All Legal Fields' : compileField;
-    const subjectLabel =
-      compileSubject === 'all'
-        ? 'All Law Subjects'
-        : compileSubjectOptions.find((s) => s.key === compileSubject)?.name || 'Selected Law Subject';
     const dateLabel = new Date().toLocaleDateString('en-PH', { year: 'numeric', month: 'long', day: 'numeric' });
     const body = compileGroups
       .map(
