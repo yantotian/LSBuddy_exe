@@ -1,6 +1,7 @@
 ﻿import { useMemo, useRef } from 'react';
 import ReactQuill from 'react-quill-new';
 import { cn } from '@/lib/utils';
+import { isRichTextEmpty, stripRichTextFormatting } from '@/utils/richText';
 
 interface RichTextEditorProps {
   value: string;
@@ -49,6 +50,15 @@ export function RichTextEditor({
     quillRef.current?.focus();
   };
 
+  const handleClearFormatting = () => {
+    if (readOnly || isRichTextEmpty(value)) return;
+    const next = stripRichTextFormatting(value);
+    if (next === value) return;
+    if (typeof window !== 'undefined' && !window.confirm('Clear all formatting from this field?')) return;
+    onChange(next);
+    quillRef.current?.focus();
+  };
+
   return (
     <div
       className={cn(
@@ -81,6 +91,8 @@ export function RichTextEditor({
           <button type="button" className="rounded border border-border bg-background px-2 py-0.5 text-[11px] hover:bg-accent" onMouseDown={(e) => e.preventDefault()} onClick={() => runTableAction((t) => t.deleteRow())}>Delete row</button>
           <button type="button" className="rounded border border-border bg-background px-2 py-0.5 text-[11px] hover:bg-accent" onMouseDown={(e) => e.preventDefault()} onClick={() => runTableAction((t) => t.deleteColumn())}>Delete col</button>
           <button type="button" className="rounded border border-border bg-background px-2 py-0.5 text-[11px] text-destructive hover:bg-accent" onMouseDown={(e) => e.preventDefault()} onClick={() => runTableAction((t) => t.deleteTable())}>Delete table</button>
+          <span className="mx-1 h-4 w-px bg-border" aria-hidden="true" />
+          <button type="button" className="rounded border border-border bg-background px-2 py-0.5 text-[11px] hover:bg-accent disabled:cursor-not-allowed disabled:opacity-50" onMouseDown={(e) => e.preventDefault()} onClick={handleClearFormatting} disabled={isRichTextEmpty(value)} title="Remove formatting from this field">Clear formatting</button>
         </div>
       )}
     </div>

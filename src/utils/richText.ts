@@ -39,3 +39,9 @@ export function normalizeRichText(html: string | null | undefined): string {
   }
   return raw;
 }
+
+export function stripRichTextFormatting(html: string | null | undefined): string {
+  const plain = richTextToPlainText(html);
+  if (!plain) return '';
+  return normalizeRichText(plain);
+}
