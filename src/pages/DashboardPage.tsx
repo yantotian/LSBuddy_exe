@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '@/contexts/AuthContext';
 import { fetchSubjects, supabase } from '@/db/client';
@@ -7,6 +7,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Progress } from '@/components/ui/progress';
+import { Skeleton } from '@/components/ui/skeleton';
 import { toast } from 'sonner';
 import {
   Scale,
@@ -17,8 +18,10 @@ import {
   ArrowRight,
   Star,
   GraduationCap,
-  Timer,
-  Layers,
+  Clock,
+  NotebookPen,
+  Library,
+  Quote,
 } from 'lucide-react';
 
 export default function DashboardPage() {
@@ -30,11 +33,12 @@ export default function DashboardPage() {
   const [digestCount, setDigestCount] = useState(0);
   const [taskTotal, setTaskTotal] = useState(0);
   const [completedTaskCount, setCompletedTaskCount] = useState(0);
+  const [notesCount, setNotesCount] = useState(0);
+  const [citationsCount, setCitationsCount] = useState(0);
   const [tasks, setTasks] = useState<StudyTask[]>([]);
   const [exams, setExams] = useState<Examination[]>([]);
-  const [, setNotesCount] = useState(0);
-  const [, setCitationsCount] = useState(0);
-  const [, setLoading] = useState(true);
+  const [loading, setLoading] = useState(true);
+  const [lastUpdated, setLastUpdated] = useState<Date | null>(null);
 
   const fetchDashboardData = async () => {
     if (!user) return;
@@ -52,7 +56,7 @@ export default function DashboardPage() {
         fetchSubjects(user.id),
         supabase
           .from('case_digests')
-          .select('id, case_title, gr_number, doctrine, facts, is_favorite, updated_at, subjects(subject_name, course_code, color_tag)')
+          .select('id, case_title, gr_number, doctrine, facts, is_favorite, status, updated_at, subjects(subject_name, course_code, color_tag)')
           .eq('user_id', user.id)
           .order('updated_at', { ascending: false })
           .limit(5),
@@ -61,7 +65,7 @@ export default function DashboardPage() {
           .select('*, subjects(subject_name, color_tag)')
           .eq('user_id', user.id)
           .order('due_date', { ascending: true })
-          .limit(6),
+          .limit(8),
         supabase
           .from('examinations')
           .select('*, subjects(subject_name, color_tag)')
@@ -101,6 +105,7 @@ export default function DashboardPage() {
         setTaskTotal(tCounter || 0);
         setCompletedTaskCount(tCompletedCounter || 0);
       }
+      setLastUpdated(new Date());
     } catch (err: any) {
       toast.error('Error fetching dashboard metrics: ' + err.message);
     } finally {
@@ -117,245 +122,196 @@ export default function DashboardPage() {
   const completedTasks = completedTaskCount;
   const taskProgress = totalTasks > 0 ? Math.round((completedTasks / totalTasks) * 100) : 0;
 
+  const now = new Date();
+  const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  const inSevenDays = new Date(startOfToday);
+  inSevenDays.setDate(inSevenDays.getDate() + 7);
+
+  const pendingTasks = useMemo(
+    () => tasks.filter((t) => t.status !== 'completed'),
+    [tasks]
+  );
+  const overdueTasks = pendingTasks.filter((t) => t.due_date && new Date(t.due_date) < startOfToday);
+  const dueSoonTasks = pendingTasks.filter((t) => {
+    if (!t.due_date) return false;
+    const d = new Date(t.due_date);
+    return d >= startOfToday && d <= inSevenDays;
+  });
+  const priorityTasks = [...pendingTasks]
+    .sort((a, b) => {
+      const ad = a.due_date ? new Date(a.due_date).getTime() : Number.MAX_SAFE_INTEGER;
+      const bd = b.due_date ? new Date(b.due_date).getTime() : Number.MAX_SAFE_INTEGER;
+      if (ad !== bd) return ad - bd;
+      const rank: Record<string, number> = { urgent: 0, high: 1, medium: 2, low: 3 };
+      return (rank[a.priority] ?? 9) - (rank[b.priority] ?? 9);
+    })
+    .slice(0, 4);
+
   // Upcoming exam (closest one)
-  const nextExam = exams.find((e) => new Date(e.examination_date) >= new Date()) || exams[0];
+  const upcomingExams = exams.filter((e) => new Date(e.examination_date) >= startOfToday);
+  const nextExam = upcomingExams[0] || exams[0];
   const daysUntilNextExam = nextExam
-    ? Math.ceil(
-        (new Date(nextExam.examination_date).getTime() - new Date().getTime()) /
-          (1000 * 60 * 60 * 24)
-      )
+    ? Math.ceil((new Date(nextExam.examination_date).getTime() - startOfToday.getTime()) / (1000 * 60 * 60 * 24))
     : null;
+
+  const greeting = now.getHours() < 12 ? 'Good morning' : now.getHours() < 18 ? 'Good afternoon' : 'Good evening';
+  const upcomingExamCount = upcomingExams.length;
 
   return (
     <div className="space-y-8 max-w-7xl mx-auto pb-12">
       {/* Welcome Banner */}
-      <div className="p-6 rounded-xl border border-border bg-card/60 shadow-xs flex flex-col md:flex-row md:items-center justify-between gap-6">
-        <div className="space-y-1">
-          <div className="inline-flex items-center gap-1.5 text-xs font-mono uppercase tracking-wider text-muted-foreground">
-            <GraduationCap className="h-3.5 w-3.5 text-accent" />
-            <span>
-              {profile?.law_school || 'Philippine Law School'} &bull; {profile?.year_level || '1L'}
-            </span>
+      <div className="p-6 rounded-xl border border-border bg-card/60 shadow-xs flex flex-col gap-5">
+        <div className="flex flex-col md:flex-row md:items-start justify-between gap-6">
+          <div className="space-y-1">
+            <div className="inline-flex items-center gap-1.5 text-xs font-mono uppercase tracking-wider text-muted-foreground">
+              <GraduationCap className="h-3.5 w-3.5 text-accent" />
+              <span>
+                {profile?.law_school || 'Philippine Law School'} &bull; {profile?.year_level || '1L'}
+              </span>
+            </div>
+            <h1 className="text-2xl sm:text-3xl font-serif font-bold text-foreground">
+              {greeting}, {profile?.full_name || 'Counsel'}.
+            </h1>
+            <p className="text-xs sm:text-sm text-muted-foreground max-w-2xl">
+              {pendingTasks.length} active task{pendingTasks.length === 1 ? '' : 's'}{overdueTasks.length > 0 ? ` (${overdueTasks.length} overdue)` : ''} and {upcomingExamCount} upcoming exam{upcomingExamCount === 1 ? '' : 's'}.
+            </p>
           </div>
-          <h1 className="text-2xl sm:text-3xl font-serif font-bold text-foreground">
-            Good day, {profile?.full_name || 'Counsel'}.
-          </h1>
-          <p className="text-xs sm:text-sm text-muted-foreground max-w-2xl">
-            You have {tasks.filter((t) => t.status !== 'completed').length} active reading assignments and{' '}
-            {exams.length} scheduled examinations. Prepare your digests thoroughly.
-          </p>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <Button size="sm" onClick={() => navigate('/digests/new')} className="text-xs bg-primary text-primary-foreground hover:bg-primary/90">
+              <Scale className="h-3.5 w-3.5 mr-1.5" />
+              New Digest
+            </Button>
+            <Button variant="outline" size="sm" onClick={() => navigate('/tasks')} className="text-xs">
+              <CheckSquare className="h-3.5 w-3.5 mr-1.5" />
+              Add Task
+            </Button>
+            <Button variant="outline" size="sm" onClick={() => navigate('/notes')} className="text-xs">
+              <FileText className="h-3.5 w-3.5 mr-1.5" />
+              Quick Note
+            </Button>
+          </div>
         </div>
 
-        {/* Quick Actions */}
-        <div className="flex flex-wrap items-center gap-2">
-          <Button
-            size="sm"
-            onClick={() => navigate('/digests/new')}
-            className="text-xs bg-primary text-primary-foreground hover:bg-primary/90"
-          >
-            <Scale className="h-3.5 w-3.5 mr-1.5" />
-            New Digest
-          </Button>
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => navigate('/recitation')}
-            className="text-xs text-accent border-accent/40 hover:bg-accent/10"
-          >
-            <Timer className="h-3.5 w-3.5 mr-1.5" />
-            Timed Recitation
-          </Button>
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => navigate('/flashcards')}
-            className="text-xs"
-          >
-            <Layers className="h-3.5 w-3.5 mr-1.5" />
-            Codal Decks
-          </Button>
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => navigate('/tasks')}
-            className="text-xs"
-          >
-            <CheckSquare className="h-3.5 w-3.5 mr-1.5" />
-            Add Task
-          </Button>
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => navigate('/notes')}
-            className="text-xs"
-          >
-            <FileText className="h-3.5 w-3.5 mr-1.5" />
-            Quick Note
-          </Button>
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] text-muted-foreground font-mono border-t border-border/70 pt-3">
+          <span className="inline-flex items-center gap-1.5">
+            <Clock className="h-3.5 w-3.5" />
+            {lastUpdated ? `Updated ${lastUpdated.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}` : 'Loading dashboard...'}
+          </span>
+          {overdueTasks.length > 0 && <span className="text-destructive font-semibold">{overdueTasks.length} overdue</span>}
+          {dueSoonTasks.length > 0 && <span>{dueSoonTasks.length} due in 7 days</span>}
         </div>
       </div>
 
       {/* Metrics Cards */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-        {/* Total Subjects */}
-        <Card
-          className="border-border hover:shadow-sm transition-shadow cursor-pointer"
-          onClick={() => navigate('/subjects')}
-        >
+      <div className="grid grid-cols-2 xl:grid-cols-4 gap-4">
+        <Card className="border-border hover:shadow-sm transition-shadow cursor-pointer" onClick={() => navigate('/subjects')}>
           <CardHeader className="pb-2">
             <div className="flex items-center justify-between text-xs text-muted-foreground font-mono">
               <span>ENROLLED SUBJECTS</span>
               <BookOpen className="h-4 w-4 text-accent" />
             </div>
             <CardTitle className="text-2xl sm:text-3xl font-serif font-bold text-foreground pt-1">
-              {subjects.length}
+              {loading ? <Skeleton className="h-8 w-14" /> : subjects.length}
             </CardTitle>
           </CardHeader>
           <CardContent className="text-xs text-muted-foreground">
-            {subjects.length === 0 ? 'No courses added yet' : 'Active courses this academic term'}
+            {subjects.length === 0 && !loading ? 'No courses added yet' : 'Active courses this term'}
           </CardContent>
         </Card>
 
-        {/* Total Digests */}
-        <Card
-          className="border-border hover:shadow-sm transition-shadow cursor-pointer"
-          onClick={() => navigate('/digests')}
-        >
+        <Card className="border-border hover:shadow-sm transition-shadow cursor-pointer" onClick={() => navigate('/digests')}>
           <CardHeader className="pb-2">
             <div className="flex items-center justify-between text-xs text-muted-foreground font-mono">
               <span>CASE DIGESTS</span>
               <Scale className="h-4 w-4 text-accent" />
             </div>
             <CardTitle className="text-2xl sm:text-3xl font-serif font-bold text-foreground pt-1">
-              {digestCount}
+              {loading ? <Skeleton className="h-8 w-14" /> : digestCount}
             </CardTitle>
           </CardHeader>
           <CardContent className="text-xs text-muted-foreground">
-            Multi-issue briefs with rulings & authorities
+            {notesCount} notes &bull; {citationsCount} citations
           </CardContent>
         </Card>
 
-        {/* Study Tasks Progress */}
-        <Card
-          className="border-border hover:shadow-sm transition-shadow cursor-pointer"
-          onClick={() => navigate('/tasks')}
-        >
+        <Card className="border-border hover:shadow-sm transition-shadow cursor-pointer" onClick={() => navigate('/tasks')}>
           <CardHeader className="pb-2">
             <div className="flex items-center justify-between text-xs text-muted-foreground font-mono">
               <span>TASK COMPLETION</span>
               <CheckSquare className="h-4 w-4 text-accent" />
             </div>
             <CardTitle className="text-2xl sm:text-3xl font-serif font-bold text-foreground pt-1">
-              {taskProgress}%
+              {loading ? <Skeleton className="h-8 w-14" /> : `${taskProgress}%`}
             </CardTitle>
           </CardHeader>
           <CardContent className="space-y-1.5 text-xs text-muted-foreground">
             <Progress value={taskProgress} className="h-1.5" />
-            <div className="text-[11px] font-mono">
-              {completedTasks} of {totalTasks} assignments completed
-            </div>
+            <div className="text-[11px] font-mono">{completedTasks} of {totalTasks} completed</div>
           </CardContent>
         </Card>
 
-        {/* Upcoming Examination Countdown */}
-        <Card
-          className="border-border hover:shadow-sm transition-shadow cursor-pointer"
-          onClick={() => navigate('/exams')}
-        >
+        <Card className="border-border hover:shadow-sm transition-shadow cursor-pointer" onClick={() => navigate('/exams')}>
           <CardHeader className="pb-2">
             <div className="flex items-center justify-between text-xs text-muted-foreground font-mono">
               <span>NEAREST EXAM</span>
               <Calendar className="h-4 w-4 text-accent" />
             </div>
             <CardTitle className="text-2xl sm:text-3xl font-serif font-bold text-foreground pt-1">
-              {daysUntilNextExam !== null
-                ? daysUntilNextExam >= 0
-                  ? `${daysUntilNextExam} Days`
-                  : 'Due Today'
-                : 'None'}
+              {loading ? <Skeleton className="h-8 w-20" /> : daysUntilNextExam !== null ? (daysUntilNextExam > 0 ? `${daysUntilNextExam} Days` : daysUntilNextExam === 0 ? 'Today' : 'Past') : 'None'}
             </CardTitle>
           </CardHeader>
           <CardContent className="text-xs text-muted-foreground truncate">
-            {nextExam ? `${nextExam.subjects?.subject_name || 'Exam'} (${nextExam.examination_type})` : 'No upcoming exam recorded'}
+            {nextExam ? `${nextExam.subjects?.subject_name || 'Exam'} (${nextExam.examination_type})` : 'No exam recorded'}
           </CardContent>
         </Card>
       </div>
 
-      {/* Main Grid: Recent Digests & Tasks / Exams */}
+      {/* Main Grid */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-8">
-        {/* Left 7 cols: Recent Case Digests */}
         <div className="lg:col-span-7 space-y-4">
           <div className="flex items-center justify-between">
-            <h2 className="text-lg font-serif font-bold tracking-tight text-foreground">
-              Recent Case Digests
-            </h2>
-            <Button
-              variant="ghost"
-              size="sm"
-              onClick={() => navigate('/digests')}
-              className="text-xs text-muted-foreground hover:text-foreground"
-            >
-              View All ({digestCount})
-              <ArrowRight className="h-3.5 w-3.5 ml-1" />
+            <h2 className="text-lg font-serif font-bold tracking-tight text-foreground">Recent Case Digests</h2>
+            <Button variant="ghost" size="sm" onClick={() => navigate('/digests')} className="text-xs text-muted-foreground hover:text-foreground">
+              View All ({digestCount}) <ArrowRight className="h-3.5 w-3.5 ml-1" />
             </Button>
           </div>
 
-          {recentDigests.length === 0 ? (
+          {loading ? (
+            <div className="space-y-3">
+              {[1, 2, 3].map((n) => <Skeleton key={n} className="h-24 w-full rounded-xl" />)}
+            </div>
+          ) : recentDigests.length === 0 ? (
             <Card className="p-8 text-center border-dashed">
               <Scale className="h-8 w-8 text-muted-foreground mx-auto mb-2" />
               <p className="text-sm font-medium">No case digests drafted yet.</p>
-              <p className="text-xs text-muted-foreground mt-1 mb-4">
-                Brief Philippine landmark cases manually with structured issues and legal doctrines.
-              </p>
-              <Button size="sm" onClick={() => navigate('/digests/new')}>
-                Draft Case Digest
-              </Button>
+              <p className="text-xs text-muted-foreground mt-1 mb-4">Brief Philippine cases with structured issues and doctrines.</p>
+              <Button size="sm" onClick={() => navigate('/digests/new')}>Draft Case Digest</Button>
             </Card>
           ) : (
             <div className="space-y-3">
               {recentDigests.map((digest) => (
-                <Card
-                  key={digest.id}
-                  className="hover:shadow-sm transition-shadow cursor-pointer border-border"
-                  onClick={() => navigate(`/digests/${digest.id}`)}
-                >
+                <Card key={digest.id} className="hover:shadow-sm transition-shadow cursor-pointer border-border" onClick={() => navigate(`/digests/${digest.id}`)}>
                   <CardHeader className="py-3 px-4">
                     <div className="flex items-start justify-between gap-2">
-                      <div className="space-y-0.5">
-                        <div className="flex items-center gap-2">
+                      <div className="space-y-0.5 min-w-0">
+                        <div className="flex items-center gap-2 flex-wrap">
                           {digest.subjects && (
-                            <Badge
-                              variant="outline"
-                              className="text-[10px] font-mono border-l-2 pl-1.5"
-                              style={{ borderLeftColor: digest.subjects.color_tag || '#8B1E1E' }}
-                            >
+                            <Badge variant="outline" className="text-[10px] font-mono border-l-2 pl-1.5" style={{ borderLeftColor: digest.subjects.color_tag || '#8B1E1E' }}>
                               {digest.subjects.course_code || digest.subjects.subject_name}
                             </Badge>
                           )}
-                          <span className="text-xs font-mono text-muted-foreground">
-                            {digest.gr_number || 'No G.R.'}
-                          </span>
+                          <span className="text-xs font-mono text-muted-foreground">{digest.gr_number || 'No G.R.'}</span>
+                          <Badge variant="secondary" className="text-[10px] capitalize">{digest.status || 'draft'}</Badge>
                         </div>
-                        <CardTitle className="font-serif text-base hover:text-accent transition-colors line-clamp-1">
-                          {digest.case_title}
-                        </CardTitle>
+                        <CardTitle className="font-serif text-base hover:text-accent transition-colors line-clamp-1">{digest.case_title}</CardTitle>
                       </div>
-
-                      {digest.is_favorite && (
-                        <Star className="h-4 w-4 fill-amber-500 text-amber-500 shrink-0 mt-1" />
-                      )}
+                      {digest.is_favorite && <Star className="h-4 w-4 fill-amber-500 text-amber-500 shrink-0 mt-1" />}
                     </div>
                   </CardHeader>
                   <CardContent className="py-0 px-4 pb-3 text-xs text-muted-foreground">
-                    {digest.doctrine ? (
-                      <p className="line-clamp-2 italic text-foreground/80 text-[11px]">
-                        &ldquo;{digest.doctrine}&rdquo;
-                      </p>
-                    ) : (
-                      <p className="line-clamp-2 text-foreground/70">
-                        {digest.facts || 'No facts recorded.'}
-                      </p>
-                    )}
+                    <p className="line-clamp-2 text-foreground/75">{digest.doctrine ? `"${digest.doctrine.replace(/<[^>]*>/g, '').trim()}"` : (digest.facts?.replace(/<[^>]*>/g, '').trim() || 'No facts recorded.')}</p>
+                    <div className="mt-2 text-[10px] font-mono">Updated {new Date(digest.updated_at).toLocaleDateString()}</div>
                   </CardContent>
                 </Card>
               ))}
@@ -363,119 +319,72 @@ export default function DashboardPage() {
           )}
         </div>
 
-        {/* Right 5 cols: Tasks & Examinations */}
         <div className="lg:col-span-5 space-y-6">
-          {/* Upcoming Examinations */}
           <div className="space-y-3">
             <div className="flex items-center justify-between">
-              <h2 className="text-base font-serif font-bold tracking-tight text-foreground">
-                Upcoming Examinations
-              </h2>
-              <Button
-                variant="ghost"
-                size="sm"
-                onClick={() => navigate('/exams')}
-                className="text-xs text-muted-foreground hover:text-foreground h-7 px-2"
-              >
+              <h2 className="text-base font-serif font-bold tracking-tight text-foreground">Upcoming Examinations</h2>
+              <Button variant="ghost" size="sm" onClick={() => navigate('/exams')} className="text-xs text-muted-foreground hover:text-foreground h-7 px-2">
                 Schedule <ArrowRight className="h-3 w-3 ml-1" />
               </Button>
             </div>
 
-            {exams.length === 0 ? (
-              <Card className="p-4 text-center border-dashed text-xs text-muted-foreground">
-                No exam dates recorded. Add exam schedules to view countdowns.
-              </Card>
+            {loading ? (
+              <div className="space-y-2">{[1, 2].map((n) => <Skeleton key={n} className="h-14 w-full" />)}</div>
+            ) : upcomingExams.length === 0 ? (
+              <Card className="p-4 text-center border-dashed text-xs text-muted-foreground">No upcoming exams scheduled.</Card>
             ) : (
               <div className="space-y-2">
-                {exams.slice(0, 3).map((exam) => (
-                  <div
-                    key={exam.id}
-                    className="p-3 rounded-lg border border-border bg-card flex items-center justify-between gap-3 text-xs"
-                  >
-                    <div className="space-y-0.5">
-                      <div className="font-medium text-foreground">
-                        {exam.subjects?.subject_name || 'Law Course'}
+                {upcomingExams.slice(0, 3).map((exam) => {
+                  const daysLeft = Math.ceil((new Date(exam.examination_date).getTime() - startOfToday.getTime()) / (1000 * 60 * 60 * 24));
+                  return (
+                    <div key={exam.id} className="p-3 rounded-lg border border-border bg-card flex items-center justify-between gap-3 text-xs">
+                      <div className="space-y-0.5 min-w-0">
+                        <div className="font-medium text-foreground truncate">{exam.subjects?.subject_name || 'Law Course'}</div>
+                        <div className="text-[11px] font-mono text-muted-foreground capitalize">
+                          {exam.examination_type.replace('_', ' ')} &bull; {new Date(exam.examination_date).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}
+                        </div>
                       </div>
-                      <div className="text-[11px] font-mono text-muted-foreground capitalize">
-                        {exam.examination_type} Exam &bull;{' '}
-                        {new Date(exam.examination_date).toLocaleDateString(undefined, {
-                          month: 'short',
-                          day: 'numeric',
-                        })}
-                      </div>
+                      <Badge variant={daysLeft <= 3 ? 'destructive' : 'outline'} className="text-[10px] font-mono shrink-0">
+                        {daysLeft === 0 ? 'Today' : `${daysLeft}d`}
+                      </Badge>
                     </div>
-                    <Badge variant="outline" className="text-[10px] font-mono">
-                      {Math.ceil(
-                        (new Date(exam.examination_date).getTime() - new Date().getTime()) /
-                          (1000 * 60 * 60 * 24)
-                      )}{' '}
-                      d left
-                    </Badge>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
             )}
           </div>
 
-          {/* Daily Study Tasks */}
           <div className="space-y-3">
             <div className="flex items-center justify-between">
-              <h2 className="text-base font-serif font-bold tracking-tight text-foreground">
-                Priority Study Tasks
-              </h2>
-              <Button
-                variant="ghost"
-                size="sm"
-                onClick={() => navigate('/tasks')}
-                className="text-xs text-muted-foreground hover:text-foreground h-7 px-2"
-              >
+              <h2 className="text-base font-serif font-bold tracking-tight text-foreground">Priority Study Tasks</h2>
+              <Button variant="ghost" size="sm" onClick={() => navigate('/tasks')} className="text-xs text-muted-foreground hover:text-foreground h-7 px-2">
                 Task Board <ArrowRight className="h-3 w-3 ml-1" />
               </Button>
             </div>
 
-            {tasks.length === 0 ? (
-              <Card className="p-4 text-center border-dashed text-xs text-muted-foreground">
-                No study tasks. Click "Add Task" to create assignments.
-              </Card>
+            {loading ? (
+              <div className="space-y-2">{[1, 2, 3].map((n) => <Skeleton key={n} className="h-14 w-full" />)}</div>
+            ) : priorityTasks.length === 0 ? (
+              <Card className="p-4 text-center border-dashed text-xs text-muted-foreground">No active tasks. You&apos;re clear.</Card>
             ) : (
               <div className="space-y-2">
-                {tasks.slice(0, 4).map((task) => (
-                  <div
-                    key={task.id}
-                    className="p-3 rounded-lg border border-border bg-card flex items-center justify-between gap-3 text-xs"
-                  >
-                    <div className="flex items-center gap-2.5">
-                      <div
-                        className={`h-2 w-2 rounded-full ${
-                          task.status === 'completed'
-                            ? 'bg-emerald-500'
-                            : task.priority === 'urgent'
-                            ? 'bg-red-500'
-                            : task.priority === 'high'
-                            ? 'bg-amber-500'
-                            : 'bg-blue-500'
-                        }`}
-                      />
-                      <div>
-                        <div
-                          className={`font-medium ${
-                            task.status === 'completed' ? 'line-through text-muted-foreground' : 'text-foreground'
-                          }`}
-                        >
-                          {task.title}
-                        </div>
-                        {task.due_date && (
-                          <div className="text-[10px] text-muted-foreground font-mono">
-                            Due: {new Date(task.due_date).toLocaleDateString()}
+                {priorityTasks.map((task) => {
+                  const isOverdue = !!task.due_date && new Date(task.due_date) < startOfToday;
+                  return (
+                    <div key={task.id} className="p-3 rounded-lg border border-border bg-card flex items-center justify-between gap-3 text-xs">
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <div className={`h-2 w-2 rounded-full shrink-0 ${task.priority === 'urgent' ? 'bg-red-500' : task.priority === 'high' ? 'bg-amber-500' : task.priority === 'medium' ? 'bg-blue-500' : 'bg-muted-foreground/50'}`} />
+                        <div className="min-w-0">
+                          <div className="font-medium text-foreground truncate">{task.title}</div>
+                          <div className={`text-[10px] font-mono ${isOverdue ? 'text-destructive' : 'text-muted-foreground'}`}>
+                            {task.due_date ? `Due ${new Date(task.due_date).toLocaleDateString()}` : 'No due date'}{task.subjects?.subject_name ? ` • ${task.subjects.subject_name}` : ''}
                           </div>
-                        )}
+                        </div>
                       </div>
+                      <Badge variant={isOverdue ? 'destructive' : 'outline'} className="text-[10px] capitalize shrink-0">{isOverdue ? 'overdue' : task.priority}</Badge>
                     </div>
-                    <Badge variant="outline" className="text-[10px] capitalize">
-                      {task.status}
-                    </Badge>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
             )}
           </div>
