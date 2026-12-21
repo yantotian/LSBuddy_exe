@@ -412,8 +412,8 @@ export default function LegalCitationsPage() {
   };
 
   const generatedReferenceList = filteredCitations
-    .map((c, i) => `[${i + 1}] ${formatCitationReference(c)}${c.notes ? ` - ${c.notes}` : ''}`)
-    .join('\n\n');
+    .map((c, i) => `${i + 1}. ${formatCitationReference(c)}`)
+    .join('\n');
 
   const activeDigestName = digestFilter ? (Object.values(linksByCitationId).flat().find((d) => d.id === digestFilter)?.case_title || 'selected case digest') : null;
 
@@ -428,15 +428,16 @@ export default function LegalCitationsPage() {
 
   return (
     <div className="space-y-6 max-w-7xl mx-auto pb-12 print:p-0 print:m-0 print:w-full">
-      <div className="print:hidden flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-border pb-4">
-        <div>
+      <div className="print:hidden flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between border-b border-border pb-4">
+        <div className="space-y-1 min-w-0">
           <h1 className="text-2xl sm:text-3xl font-serif font-bold tracking-tight text-foreground">Legal Citation Organizer</h1>
-          <p className="text-sm text-muted-foreground mt-1">Build a personal repository of statutory provisions, constitutional doctrines, and jurisprudence with automated reference sheet formatting.</p>
+          <p className="text-sm text-muted-foreground max-w-3xl">Build a personal repository of statutory provisions, constitutional doctrines, and jurisprudence with automated reference formatting.</p>
+          <p className="text-[11px] text-muted-foreground/80">{citations.length} citation{citations.length === 1 ? '' : 's'} cataloged{filteredCitations.length !== citations.length ? ` • ${filteredCitations.length} shown` : ''}</p>
         </div>
-        <div className="flex items-center gap-2 flex-wrap">
-          <Button variant="outline" onClick={handleConsolidate} disabled={consolidating || loading}>
+        <div className="flex items-center gap-2 flex-wrap shrink-0">
+          <Button variant="outline" size="sm" onClick={handleConsolidate} disabled={consolidating || loading} title="Merge duplicate citations and relink case digest authorities">
             <RefreshCw className={`h-4 w-4 mr-1.5 ${consolidating ? 'animate-spin' : ''}`} />
-            Consolidate
+            {consolidating ? 'Consolidating...' : 'Consolidate'}
           </Button>
           <Button variant="outline" onClick={() => setReferenceListOpen(true)}>
             <FileText className="h-4 w-4 mr-1.5" />
@@ -504,20 +505,22 @@ export default function LegalCitationsPage() {
                     const isSelected = activeCitation?.id === cit.id;
                     const digestLinks = linksByCitationId[cit.id] || [];
                     return (
-                      <Card key={cit.id} className={`transition-all border-border hover:shadow-xs cursor-pointer ${isSelected ? 'ring-2 ring-primary border-primary bg-card' : 'bg-card/70'}`} onClick={() => { setActiveCitation(cit); const s = cit.subject_id || 'all'; if (s !== selectedSubject) setSelectedSubject(s); syncCitationIdParam(cit.id); }}>
+                      <Card key={cit.id} className={`transition-all border-border hover:shadow-xs cursor-pointer ${isSelected ? 'ring-2 ring-primary border-primary bg-card' : 'bg-card/70 hover:bg-card'}`} onClick={() => { setActiveCitation(cit); const s = cit.subject_id || 'all'; if (s !== selectedSubject) setSelectedSubject(s); syncCitationIdParam(cit.id); }}>
                         <CardHeader className="py-3 px-4">
-                          <div className="flex items-start justify-between gap-2">
-                            <div className="space-y-0.5 min-w-0">
-                              <div className="flex items-center gap-2 flex-wrap">
-                                <Badge variant="outline" className="text-[9px] capitalize font-mono">{cit.authority_type}</Badge>
-                                {digestLinks.length > 0 && <Badge variant="secondary" className="text-[9px]">{digestLinks.length} case{digestLinks.length > 1 ? 's' : ''}</Badge>}
-                              </div>
-                              <CardTitle className="font-serif text-base line-clamp-1">{cit.authority_title}</CardTitle>
-                              {(cit.provision || cit.citation) && <p className="text-[11px] text-muted-foreground line-clamp-1 font-mono">{cit.provision || cit.citation}</p>}
+                          <div className="space-y-1.5 min-w-0">
+                            <div className="flex items-center gap-1.5 flex-wrap">
+                              <Badge variant="outline" className="text-[9px] font-mono">{typeLabel(cit.authority_type)}</Badge>
+                              {digestLinks.length > 0 && <Badge variant="secondary" className="text-[9px]">{digestLinks.length} case{digestLinks.length > 1 ? 's' : ''}</Badge>}
                             </div>
+                            <CardTitle className="font-serif text-base leading-snug line-clamp-2">{cit.authority_title}</CardTitle>
+                            {(cit.provision || cit.citation || cit.gr_number) && (
+                              <p className="text-[11px] text-muted-foreground line-clamp-1 font-mono">
+                                {cit.provision || cit.citation}{(cit.provision || cit.citation) && cit.gr_number ? ' · ' : ''}{cit.gr_number || ''}
+                              </p>
+                            )}
                           </div>
                         </CardHeader>
-                        {cit.notes && <CardContent className="py-0 px-4 pb-3 text-xs text-muted-foreground"><p className="line-clamp-2">{cit.notes}</p></CardContent>}
+                        {cit.notes && <CardContent className="py-0 px-4 pb-3 text-xs text-muted-foreground"><p className="line-clamp-2 leading-relaxed">{cit.notes}</p></CardContent>}
                       </Card>
                     );
                   })}
@@ -530,12 +533,21 @@ export default function LegalCitationsPage() {
             {activeCitation ? (
               <Card className="border-border sticky top-20 shadow-xs print:static print:border-none print:shadow-none print:p-0 study-note-isolated-print">
                 <CardHeader className="border-b border-border/70 pb-4 print:pb-2 print:border-b-2 print:border-black">
-                  <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
-                    <div className="flex items-center gap-2 flex-wrap min-w-0">
-                      <Badge variant="outline" className="text-[10px] capitalize font-mono">{activeCitation.authority_type}</Badge>
-                      {activeCitation.subjects && <Badge variant="outline" className="font-mono text-xs min-w-0 max-w-full whitespace-normal break-words">{activeCitation.subjects.subject_name}</Badge>}
+                  <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-3">
+                    <div className="min-w-0 space-y-2 flex-1">
+                      <div className="flex items-center gap-2 flex-wrap min-w-0">
+                        <Badge variant="outline" className="text-[10px] font-mono">{typeLabel(activeCitation.authority_type)}</Badge>
+                        {activeCitation.subjects && <Badge variant="outline" className="font-mono text-xs min-w-0 max-w-full whitespace-normal break-words">{activeCitation.subjects.subject_name}</Badge>}
+                        {(linksByCitationId[activeCitation.id]?.length || 0) > 0 && <Badge variant="secondary" className="text-[10px]">{linksByCitationId[activeCitation.id].length} linked case{linksByCitationId[activeCitation.id].length === 1 ? '' : 's'}</Badge>}
+                      </div>
+                      <CardTitle className="font-semibold min-w-0 break-words font-serif text-2xl tracking-tight print:text-2xl print:text-black">{activeCitation.authority_title}</CardTitle>
+                      <div className="text-xs font-mono text-muted-foreground print:text-black/70 flex flex-wrap items-center gap-x-3 gap-y-0.5">
+                        {activeCitation.gr_number && <span>{activeCitation.gr_number}</span>}
+                        {activeCitation.decision_date && <span>{new Date(activeCitation.decision_date).toLocaleDateString()}</span>}
+                        {activeCitation.citation && !activeCitation.provision && <span className="truncate max-w-full">{activeCitation.citation}</span>}
+                      </div>
                     </div>
-                    <div className="ml-auto flex items-center gap-1 shrink-0 print:hidden">
+                    <div className="flex items-center gap-1 shrink-0 print:hidden">
                       <Button variant="outline" size="sm" onClick={() => setExpanded((p) => !p)} className="text-xs h-8" title="Expand screen size" aria-label="Expand fullscreen view">
                         {expanded ? <><Minimize2 className="h-3.5 w-3.5 mr-1" />Collapse</> : <><Maximize2 className="h-3.5 w-3.5 mr-1" />Expand</>}
                       </Button>
@@ -543,14 +555,6 @@ export default function LegalCitationsPage() {
                       <Button variant="outline" size="sm" onClick={handlePrint} className="text-xs h-8" title="Print citation"><Printer className="h-3.5 w-3.5 mr-1" />Print</Button>
                       <Button variant="ghost" size="icon" onClick={() => handleOpenEdit(activeCitation)} className="h-8 w-8 text-muted-foreground hover:text-foreground" title="Edit citation"><Edit2 className="h-4 w-4" /></Button>
                       <Button variant="ghost" size="icon" onClick={() => setDeleteCitationId(activeCitation.id)} className="h-8 w-8 text-muted-foreground hover:text-destructive" title="Delete citation"><Trash2 className="h-4 w-4" /></Button>
-                    </div>
-                    <div className="w-full min-w-0 space-y-1">
-                      <CardTitle className="font-semibold min-w-0 break-words font-serif text-2xl tracking-tight print:text-2xl print:text-black">{activeCitation.authority_title}</CardTitle>
-                      <div className="text-xs font-mono text-muted-foreground print:text-black/70 flex flex-wrap items-center gap-x-3 gap-y-0.5">
-                        <span>{typeLabel(activeCitation.authority_type)}</span>
-                        {activeCitation.gr_number && <span>&bull; {activeCitation.gr_number}</span>}
-                        {activeCitation.decision_date && <span>&bull; {new Date(activeCitation.decision_date).toLocaleDateString()}</span>}
-                      </div>
                     </div>
                   </div>
                 </CardHeader>
@@ -620,17 +624,20 @@ export default function LegalCitationsPage() {
                         <div className="h-1.5 w-full rounded-t-xl" style={{ backgroundColor: group.color || '#8B1E1E' }} />
                         <CardHeader className="pb-2">
                           <div className="flex items-start justify-between gap-2">
-                            <div className="space-y-1 min-w-0">
-                              <Badge variant="outline" className="text-[9px] capitalize font-mono">{cit.authority_type}</Badge>
-                              <CardTitle className="font-serif text-base line-clamp-2 break-words min-w-0">{cit.authority_title}</CardTitle>
+                            <div className="space-y-1.5 min-w-0">
+                              <Badge variant="outline" className="text-[9px] font-mono w-fit">{typeLabel(cit.authority_type)}</Badge>
+                              <CardTitle className="font-serif text-base leading-snug line-clamp-2 break-words min-w-0">{cit.authority_title}</CardTitle>
                             </div>
-                            {digestLinks.length > 0 && <Badge variant="secondary" className="text-[9px] shrink-0">{digestLinks.length}</Badge>}
+                            {digestLinks.length > 0 && <Badge variant="secondary" className="text-[9px] shrink-0" title={`${digestLinks.length} linked case digest(s)`}>{digestLinks.length}</Badge>}
                           </div>
-                          {(cit.provision || cit.citation) && <CardDescription className="font-mono text-[11px] line-clamp-1">{cit.provision || cit.citation}</CardDescription>}
+                          {(cit.provision || cit.citation) && <CardDescription className="font-mono text-[11px] line-clamp-1 mt-1">{cit.provision || cit.citation}</CardDescription>}
                         </CardHeader>
-                        <CardContent className="flex-1 pt-0 pb-3 text-xs text-muted-foreground">
-                          {cit.notes ? <p className="line-clamp-3">{cit.notes}</p> : <p className="italic text-muted-foreground/70">No notes yet.</p>}
-                          {cit.gr_number && <p className="mt-2 font-mono text-[10px] text-muted-foreground/80">{cit.gr_number}</p>}
+                        <CardContent className="flex-1 pt-0 pb-3 text-xs text-muted-foreground space-y-2">
+                          {cit.notes ? <p className="line-clamp-3 leading-relaxed">{cit.notes}</p> : <p className="italic text-muted-foreground/70">No notes yet.</p>}
+                          <div className="flex items-center justify-between gap-2 text-[10px] font-mono text-muted-foreground/80">
+                            <span className="truncate">{cit.gr_number || ' '}</span>
+                            {cit.decision_date && <span className="shrink-0">{new Date(cit.decision_date).toLocaleDateString()}</span>}
+                          </div>
                         </CardContent>
                       </Card>
                     );
@@ -650,6 +657,7 @@ export default function LegalCitationsPage() {
             <div className="text-xs font-mono text-black/70">{typeLabel(activeCitation.authority_type)}{activeCitation.gr_number ? ` • ${activeCitation.gr_number}` : ''}</div>
           </CardHeader>
           <CardContent className="pt-4 space-y-3">
+            {(activeCitation.provision || activeCitation.citation) && <p className="text-sm font-mono"><span className="font-semibold font-sans">Provision:</span> {activeCitation.provision || activeCitation.citation}</p>}
             <p className="text-sm"><span className="font-semibold">Reference:</span> {formatCitationReference(activeCitation)}</p>
             {activeCitation.notes && <p className="text-sm whitespace-pre-wrap">{activeCitation.notes}</p>}
           </CardContent>
@@ -725,10 +733,11 @@ export default function LegalCitationsPage() {
       <Dialog open={expanded && !!activeCitation} onOpenChange={setExpanded}>
         <DialogContent ref={expandedContentRef} onTouchStart={handleExpandedTouchStart} onTouchEnd={handleExpandedTouchEnd} className="max-w-[calc(100%-2rem)] md:max-w-6xl w-[95vw] max-h-[90vh] overflow-y-auto">
           <DialogHeader>
-            <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2">
+              <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2">
               <div className="flex items-center gap-2 flex-wrap">
-                {activeCitation && <Badge variant="outline" className="text-[10px] capitalize font-mono">{activeCitation.authority_type}</Badge>}
+                {activeCitation && <Badge variant="outline" className="text-[10px] font-mono">{typeLabel(activeCitation.authority_type)}</Badge>}
                 {activeCitation?.subjects && <Badge variant="outline" className="font-mono text-xs min-w-0 max-w-full whitespace-normal break-words shrink-0">{activeCitation.subjects.subject_name}</Badge>}
+                {(activeCitation && (linksByCitationId[activeCitation.id]?.length || 0) > 0) && <Badge variant="secondary" className="text-[10px]">{linksByCitationId[activeCitation.id].length} linked case{linksByCitationId[activeCitation.id].length === 1 ? '' : 's'}</Badge>}
               </div>
               <div className="ml-auto flex flex-wrap items-center justify-end gap-1.5 pr-6 print:hidden">
                 <Button type="button" variant="outline" size="sm" onClick={() => goToAdjacent(-1)} disabled={!canGoPrev} className="text-xs h-8 px-2" title="Previous citation" aria-label="Previous citation"><ChevronLeft className="h-3.5 w-3.5" /></Button>
