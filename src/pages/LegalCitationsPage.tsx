@@ -242,12 +242,22 @@ export default function LegalCitationsPage() {
             return;
           }
         }
-        const { data: updated, error } = await supabase
+        const payload: any = { ...input, citation_key: key, updated_at: new Date().toISOString() };
+        let { data: updated, error } = await supabase
           .from('legal_citations')
-          .update({ ...input, citation_key: key, updated_at: new Date().toISOString() })
+          .update(payload)
           .eq('id', editingCitation.id)
           .select('*, subjects(subject_name, course_code, color_tag)')
           .single();
+        if (error && String(error.message || '').toLowerCase().includes('citation_key')) {
+          const { citation_key: _ck, ...fallback } = payload;
+          ({ data: updated, error } = await supabase
+            .from('legal_citations')
+            .update(fallback)
+            .eq('id', editingCitation.id)
+            .select('*, subjects(subject_name, course_code, color_tag)')
+            .single());
+        }
         if (error) throw error;
         if (updated) setActiveCitation(updated as LegalCitation);
         toast.success('Citation updated');

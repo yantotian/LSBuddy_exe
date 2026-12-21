@@ -153,9 +153,11 @@ export async function ensureCanonicalLegalCitation(
     .eq('user_id', userId)
     .eq('citation_key', base.citation_key);
 
+  let citationKeySupported = true;
   if (findErr) {
     // Backward compat if migration not applied yet: fall back to computed-key match.
     if (!isMissingColumnError(findErr)) throw findErr;
+    citationKeySupported = false;
     const { data: loose, error: looseErr } = await supabase
       .from('legal_citations')
       .select('*')
@@ -180,7 +182,8 @@ export async function ensureCanonicalLegalCitation(
       if (upErr) throw upErr;
       return updated as LegalCitationRow;
     }
-    const { data: created, error: insErr } = await supabase.from('legal_citations').insert({ ...base, citation_key: undefined }).select().single();
+    const { citation_key: _ck, ...insertBase } = base as any;
+    const { data: created, error: insErr } = await supabase.from('legal_citations').insert(insertBase).select().single();
     if (insErr) throw insErr;
     return created as LegalCitationRow;
   }
@@ -208,7 +211,12 @@ export async function ensureCanonicalLegalCitation(
       citation_key: base.citation_key,
       updated_at: new Date().toISOString(),
     };
-    const { data: updated, error: upErr } = await supabase.from('legal_citations').update(patch).eq('id', prevailing.id).select().single();
+    let { data: updated, error: upErr } = await supabase.from('legal_citations').update(patch).eq('id', prevailing.id).select().single();
+    if (upErr && isMissingColumnError(upErr)) {
+      citationKeySupported = false;
+      const { citation_key: _ck, ...fallback } = patch;
+      ({ data: updated, error: upErr } = await supabase.from('legal_citations').update(fallback).eq('id', prevailing.id).select().single());
+    }
     if (upErr) throw upErr;
 
     const dupIds = existing.filter((r) => r.id !== prevailing.id).map((r) => r.id);
@@ -219,11 +227,17 @@ export async function ensureCanonicalLegalCitation(
     return updated as LegalCitationRow;
   }
 
-  const { data: created, error: insErr } = await supabase
+  const insertRow: any = { ...base, created_at: new Date().toISOString(), updated_at: new Date().toISOString() };
+  let { data: created, error: insErr } = await supabase
     .from('legal_citations')
-    .insert({ ...base, created_at: new Date().toISOString(), updated_at: new Date().toISOString() })
+    .insert(insertRow)
     .select()
     .single();
+  if (insErr && isMissingColumnError(insErr)) {
+    citationKeySupported = false;
+    const { citation_key: _ck, ...fallback } = insertRow;
+    ({ data: created, error: insErr } = await supabase.from('legal_citations').insert(fallback).select().single());
+  }
 
   if (!insErr) return created as LegalCitationRow;
 
@@ -233,6 +247,9 @@ export async function ensureCanonicalLegalCitation(
     const rows = ((raced || []) as LegalCitationRow[]).filter((r) => (r.citation_key || buildCitationKey(r)) === base.citation_key);
     const row = rows.length ? pickPrevailingCitation(rows) : null;
     if (row) return row;
+  }
+  if (citationKeySupported === false) {
+    // should not happen; surface original
   }
   throw insErr;
 }
@@ -255,11 +272,13 @@ export async function consolidateLegalCitationsForUser(supabase: any, userId: st
 
   const byKey = new Map<string, LegalCitationRow>();
   let merged = 0;
+  let citationKeySupported = (citations || []).some((c: any) => 'citation_key' in c);
   for (const c of (citations || []) as LegalCitationRow[]) {
     const key = c.citation_key || buildCitationKey(c);
-    if (!c.citation_key) {
-      await supabase.from('legal_citations').update({ citation_key: key }).eq('id', c.id);
-      c.citation_key = key;
+    if (!c.citation_key && citationKeySupported) {
+      const { error: keyErr } = await supabase.from('legal_citations').update({ citation_key: key }).eq('id', c.id);
+      if (keyErr && isMissingColumnError(keyErr)) citationKeySupported = false;
+      else c.citation_key = key;
     }
     const existing = byKey.get(key);
     if (!existing) {
@@ -269,7 +288,7 @@ export async function consolidateLegalCitationsForUser(supabase: any, userId: st
     const prevailing = pickPrevailingCitation([existing, c]);
     const other = prevailing.id === existing.id ? c : existing;
     const mergedRow = mergeCitationFields(prevailing, other);
-    await supabase.from('legal_citations').update({
+    const mergePatch: any = {
       authority_type: mergedRow.authority_type,
       authority_title: mergedRow.authority_title,
       citation: mergedRow.citation || null,
@@ -279,9 +298,15 @@ export async function consolidateLegalCitationsForUser(supabase: any, userId: st
       source_url: mergedRow.source_url || null,
       notes: mergedRow.notes || null,
       subject_id: mergedRow.subject_id || null,
-      citation_key: key,
       updated_at: new Date().toISOString(),
-    }).eq('id', prevailing.id);
+    };
+    if (citationKeySupported) mergePatch.citation_key = key;
+    const { error: mergeErr } = await supabase.from('legal_citations').update(mergePatch).eq('id', prevailing.id);
+    if (mergeErr && isMissingColumnError(mergeErr) && citationKeySupported) {
+      citationKeySupported = false;
+      const { citation_key: _ck, ...fallback } = mergePatch;
+      await supabase.from('legal_citations').update(fallback).eq('id', prevailing.id);
+    }
     await supabase.from('case_digest_authorities').update({ legal_citation_id: prevailing.id }).eq('legal_citation_id', other.id);
     await supabase.from('legal_citations').delete().eq('id', other.id);
     byKey.set(key, { ...prevailing, ...mergedRow, citation_key: key } as LegalCitationRow);
