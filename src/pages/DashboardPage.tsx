@@ -26,6 +26,19 @@ import {
 
 export default function DashboardPage() {
   const { user, profile } = useAuth();
+
+  const stripHtmlTags = (input?: string | null) => {
+    if (!input) return '';
+
+    let previous: string;
+    let current = input;
+    do {
+      previous = current;
+      current = current.replace(/<[^>]*>/g, '');
+    } while (current !== previous);
+
+    return current.trim();
+  };
   const navigate = useNavigate();
 
   const [subjects, setSubjects] = useState<Subject[]>([]);
@@ -310,7 +323,7 @@ export default function DashboardPage() {
                     </div>
                   </CardHeader>
                   <CardContent className="py-0 px-4 pb-3 text-xs text-muted-foreground">
-                    <p className="line-clamp-2 text-foreground/75">{digest.doctrine ? `"${digest.doctrine.replace(/<[^>]*>/g, '').trim()}"` : (digest.facts?.replace(/<[^>]*>/g, '').trim() || 'No facts recorded.')}</p>
+                    <p className="line-clamp-2 text-foreground/75">{digest.doctrine ? `"${stripHtmlTags(digest.doctrine)}"` : (stripHtmlTags(digest.facts) || 'No facts recorded.')}</p>
                     <div className="mt-2 text-[10px] font-mono">Updated {new Date(digest.updated_at).toLocaleDateString()}</div>
                   </CardContent>
                 </Card>
