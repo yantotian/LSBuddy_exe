@@ -54,8 +54,18 @@ export function buildCitationKey(input: CitationLike): string {
   const title = norm(input.authority_title);
   const citation = norm(input.citation);
   const provision = norm(input.provision ?? input.relevant_provision);
-  const gr = norm(input.gr_number);
-  return [type, title, citation, provision, gr].join('|');
+  // Intentionally exclude gr_number: case_digest_authorities has no gr_number column,
+  // and cross-module matching must stay stable between digest authorities and organizer citations.
+  return [type, title, citation, provision].join('|');
+}
+
+export function citationKeysCompatible(a: CitationLike, b: CitationLike): boolean {
+  const ka = buildCitationKey(a);
+  const kb = buildCitationKey(b);
+  if (ka === kb) return true;
+  // Legacy key shape (included gr_number as 5th segment). Compare on stable first 4 segments.
+  const seg = (k: string) => k.split('|').slice(0, 4).join('|');
+  return seg(ka) === seg(kb);
 }
 
 function nonEmpty(value: unknown): boolean {
@@ -190,9 +200,9 @@ export async function ensureCanonicalLegalCitation(
 
   let existing = (existingRows || []) as LegalCitationRow[];
   if (existing.length === 0) {
-    // Key-format drift safety: scan user's citations and match by computed key.
+    // Key-format drift safety: scan user's citations and match by computed key (also tolerates legacy key shapes).
     const { data: allRows } = await supabase.from('legal_citations').select('*').eq('user_id', userId);
-    existing = ((allRows || []) as LegalCitationRow[]).filter((r) => (r.citation_key || buildCitationKey(r)) === base.citation_key);
+    existing = ((allRows || []) as LegalCitationRow[]).filter((r) => buildCitationKey(r) === base.citation_key || citationKeysCompatible(r, base));
   }
 
   if (existing.length > 0) {
@@ -244,7 +254,7 @@ export async function ensureCanonicalLegalCitation(
   const msg = String(insErr?.message || '').toLowerCase();
   if (msg.includes('duplicate') || msg.includes('unique') || msg.includes('23505')) {
     const { data: raced } = await supabase.from('legal_citations').select('*').eq('user_id', userId);
-    const rows = ((raced || []) as LegalCitationRow[]).filter((r) => (r.citation_key || buildCitationKey(r)) === base.citation_key);
+    const rows = ((raced || []) as LegalCitationRow[]).filter((r) => buildCitationKey(r) === base.citation_key || citationKeysCompatible(r, base));
     const row = rows.length ? pickPrevailingCitation(rows) : null;
     if (row) return row;
   }
@@ -274,8 +284,8 @@ export async function consolidateLegalCitationsForUser(supabase: any, userId: st
   let merged = 0;
   let citationKeySupported = (citations || []).some((c: any) => 'citation_key' in c);
   for (const c of (citations || []) as LegalCitationRow[]) {
-    const key = c.citation_key || buildCitationKey(c);
-    if (!c.citation_key && citationKeySupported) {
+    const key = buildCitationKey(c);
+    if (citationKeySupported && c.citation_key !== key) {
       const { error: keyErr } = await supabase.from('legal_citations').update({ citation_key: key }).eq('id', c.id);
       if (keyErr && isMissingColumnError(keyErr)) citationKeySupported = false;
       else c.citation_key = key;
@@ -320,10 +330,15 @@ export async function consolidateLegalCitationsForUser(supabase: any, userId: st
     if (!canonical) {
       canonical = (await ensureCanonicalLegalCitation(supabase, userId, a)) as LegalCitationRow;
       if (canonical) byKey.set(key, canonical);
-    } else if (!nonEmpty(canonical.provision) && nonEmpty(a.relevant_provision)) {
-      const updated = await supabase.from('legal_citations').update({ provision: a.relevant_provision, updated_at: new Date().toISOString() }).eq('id', canonical.id).select().single();
-      if (updated.data) canonical = updated.data as LegalCitationRow;
-      byKey.set(key, canonical);
+    } else {
+      const patch: any = { updated_at: new Date().toISOString() };
+      if (!nonEmpty(canonical.provision) && nonEmpty(a.relevant_provision)) patch.provision = a.relevant_provision;
+      if (!nonEmpty(canonical.citation) && nonEmpty(a.citation)) patch.citation = a.citation;
+      if (!nonEmpty(canonical.notes) && nonEmpty(a.notes)) patch.notes = a.notes;
+      if (Object.keys(patch).length > 1) {
+        const updated = await supabase.from('legal_citations').update(patch).eq('id', canonical.id).select().single();
+        if (updated.data) { canonical = updated.data as LegalCitationRow; byKey.set(key, canonical); }
+      }
     }
     if (canonical && a.legal_citation_id !== canonical.id) {
       const { error: linkErr } = await supabase.from('case_digest_authorities').update({ legal_citation_id: canonical.id }).eq('id', a.id);

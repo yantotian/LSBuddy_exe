@@ -149,11 +149,17 @@ export default function LegalCitationsPage() {
       }
 
       const citationsRows = (cData || []) as LegalCitation[];
-      const citationByKey = new Map<string, string>();
-      for (const c of citationsRows) citationByKey.set(c.citation_key || buildCitationKey(c as any), c.id);
+      const citationIdByKey = new Map<string, string>();
+      for (const c of citationsRows) {
+        const stableKey = buildCitationKey(c as any);
+        citationIdByKey.set(stableKey, c.id);
+        // Also index legacy stored key shape so older rows still resolve.
+        if (c.citation_key && c.citation_key !== stableKey) citationIdByKey.set(c.citation_key, c.id);
+      }
       const map: Record<string, CitationDigestLink[]> = {};
       for (const a of authorityRows) {
-        const cid = a.legal_citation_id || citationByKey.get(buildCitationKey(a));
+        const key = buildCitationKey(a);
+        const cid = a.legal_citation_id || citationIdByKey.get(key);
         if (!cid) continue;
         const digest = digestById.get(a.case_digest_id);
         if (!digest) continue;
