@@ -82,6 +82,7 @@ export default function LegalCitationsPage() {
   const keepExpandedRef = useRef(false);
   const expandedContentRef = useRef<HTMLDivElement | null>(null);
   const touchStartXRef = useRef<number | null>(null);
+  const handledCitationFocusRef = useRef<string>('');
 
   const [modalOpen, setModalOpen] = useState(false);
   const [editingCitation, setEditingCitation] = useState<LegalCitation | null>(null);
@@ -333,16 +334,20 @@ export default function LegalCitationsPage() {
 
   useEffect(() => {
     if (citationFocus) {
+      if (handledCitationFocusRef.current === citationFocus) return;
       const target = citations.find((c) => c.id === citationFocus);
       if (target) {
         setActiveCitation((prev) => (prev?.id === target.id ? prev : target));
         const s = target.subject_id || 'all';
         if (s !== selectedSubject) setSelectedSubject(s);
+        handledCitationFocusRef.current = citationFocus;
       } else if (!loading) {
         setActiveCitation(null);
+        handledCitationFocusRef.current = citationFocus;
       }
       return;
     }
+    handledCitationFocusRef.current = '';
     if (filteredCitations.length === 0) { setActiveCitation(null); return; }
     setActiveCitation((prev) => (prev && filteredCitations.some((c) => c.id === prev.id) ? prev : filteredCitations[0]));
   }, [citations, searchQuery, typeFilter, selectedSubject, citationFocus, loading]);
@@ -408,7 +413,12 @@ export default function LegalCitationsPage() {
           <Search className="absolute left-3 top-2.5 h-4 w-4 text-muted-foreground" />
           <Input placeholder="Search authority title, provision, G.R. number..." value={searchQuery} onChange={(e) => setSearchQuery(e.target.value)} className="pl-9" />
         </div>
-        <Select value={selectedSubject} onValueChange={setSelectedSubject}>
+        <Select value={selectedSubject} onValueChange={(value) => {
+          setSelectedSubject(value);
+          if (searchParams.get('citationId')) {
+            setSearchParams((prev) => { const p = new URLSearchParams(prev); p.delete('citationId'); return p; }, { replace: true });
+          }
+        }}>
           <SelectTrigger className="w-full sm:w-52"><SelectValue placeholder="All Subjects" /></SelectTrigger>
           <SelectContent>
             <SelectItem value="all">All Subjects</SelectItem>
