@@ -23,7 +23,12 @@ export function richTextToPlainText(html: string | null | undefined): string {
     .replace(/<br\s*\/?>/gi, '\n')
     .replace(/<\/(p|div|li|h[1-6]|blockquote|pre)>/gi, '\n')
     .replace(/<li[^>]*>/gi, '- ');
-  const text = withBreaks.replace(/<[^>]*>/g, '');
+  let text = withBreaks;
+  let previous: string;
+  do {
+    previous = text;
+    text = text.replace(/<[^>]*>/g, '');
+  } while (text !== previous);
   const doc = typeof document !== 'undefined' ? document.createElement('textarea') : null;
   if (doc) {
     doc.innerHTML = text;
