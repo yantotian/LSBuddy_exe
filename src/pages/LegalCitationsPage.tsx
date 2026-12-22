@@ -21,6 +21,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { toast } from 'sonner';
 import { EmptyState } from '@/components/common/EmptyState';
+import { RichTextEditor } from '@/components/common/RichTextEditor';
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from '@/components/ui/alert-dialog';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -36,6 +37,7 @@ import type { LegalCitation, Subject } from '@/types/database';
 import { exportCitationAsMarkdown, formatCitationReference } from '@/utils/legalCitationExport';
 import { buildCitationKey, consolidateLegalCitationsForUser, ensureCanonicalLegalCitation } from '@/utils/legalCitationSync';
 import { isSafeUrl, safeHref } from '@/utils/safeUrl';
+import { isRichTextEmpty, normalizeRichText, richTextToPlainText } from '@/utils/richText';
 
 type CitationDigestLink = { id: string; case_title: string; gr_number?: string | null };
 type ViewMode = 'list' | 'grid';
@@ -209,7 +211,7 @@ export default function LegalCitationsPage() {
     setDecisionDate(cit.decision_date || '');
     setProvision(cit.provision || '');
     setSourceUrl(cit.source_url || '');
-    setNotes(cit.notes || '');
+    setNotes(normalizeRichText(cit.notes || ''));
     setModalOpen(true);
   };
 
@@ -229,7 +231,7 @@ export default function LegalCitationsPage() {
         decision_date: decisionDate || null,
         provision: provision.trim() || null,
         source_url: sourceUrl.trim() || null,
-        notes: notes.trim() || null,
+        notes: isRichTextEmpty(notes) ? null : notes,
       };
 
       if (editingCitation) {
@@ -317,11 +319,12 @@ export default function LegalCitationsPage() {
 
   const matchesFilters = (c: LegalCitation) => {
     const q = searchQuery.toLowerCase();
+    const notesPlain = richTextToPlainText(c.notes).toLowerCase();
     const matchesSearch =
       (c.authority_title ?? '').toLowerCase().includes(q) ||
       (c.citation && c.citation.toLowerCase().includes(q)) ||
       (c.provision && c.provision.toLowerCase().includes(q)) ||
-      (c.notes && c.notes.toLowerCase().includes(q)) ||
+      notesPlain.includes(q) ||
       (c.gr_number && c.gr_number.toLowerCase().includes(q));
     const matchesType = typeFilter === 'all' || c.authority_type === typeFilter;
     const matchesSubject = selectedSubject === 'all' || c.subject_id === selectedSubject;
@@ -526,7 +529,7 @@ export default function LegalCitationsPage() {
                             )}
                           </div>
                         </CardHeader>
-                        {cit.notes && <CardContent className="py-0 px-4 pb-3 text-xs text-muted-foreground"><p className="line-clamp-2 leading-relaxed">{cit.notes}</p></CardContent>}
+                        {!isRichTextEmpty(cit.notes) && <CardContent className="py-0 px-4 pb-3 text-xs text-muted-foreground"><p className="line-clamp-2 leading-relaxed">{richTextToPlainText(cit.notes)}</p></CardContent>}
                       </Card>
                     );
                   })}
@@ -579,10 +582,12 @@ export default function LegalCitationsPage() {
                     </div>
                     <p className="text-sm leading-relaxed">{formatCitationReference(activeCitation)}</p>
                   </div>
-                  {activeCitation.notes && (
+                  {!isRichTextEmpty(activeCitation.notes) && (
                     <div>
                       <p className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground mb-1">Notes / Doctrine</p>
-                      <p className="text-sm leading-relaxed whitespace-pre-wrap">{activeCitation.notes}</p>
+                      <div className="ql-snow">
+                        <div className="digest-rich-content ql-editor !p-0 text-sm leading-relaxed" dangerouslySetInnerHTML={{ __html: normalizeRichText(activeCitation.notes) }} />
+                      </div>
                     </div>
                   )}
                   {(() => { const links = linksByCitationId[activeCitation.id] || []; return links.length > 0 ? (
@@ -639,7 +644,7 @@ export default function LegalCitationsPage() {
                           {(cit.provision || cit.citation) && <CardDescription className="font-mono text-[11px] line-clamp-1 mt-1">{cit.provision || cit.citation}</CardDescription>}
                         </CardHeader>
                         <CardContent className="flex-1 pt-0 pb-3 text-xs text-muted-foreground space-y-2">
-                          {cit.notes ? <p className="line-clamp-3 leading-relaxed">{cit.notes}</p> : <p className="italic text-muted-foreground/70">No notes yet.</p>}
+                          {!isRichTextEmpty(cit.notes) ? <p className="line-clamp-3 leading-relaxed">{richTextToPlainText(cit.notes)}</p> : <p className="italic text-muted-foreground/70">No notes yet.</p>}
                           <div className="flex items-center justify-between gap-2 text-[10px] font-mono text-muted-foreground/80">
                             <span className="truncate">{cit.gr_number || ' '}</span>
                             {cit.decision_date && <span className="shrink-0">{new Date(cit.decision_date).toLocaleDateString()}</span>}
@@ -665,7 +670,11 @@ export default function LegalCitationsPage() {
           <CardContent className="pt-4 space-y-3">
             {(activeCitation.provision || activeCitation.citation) && <p className="text-sm font-mono"><span className="font-semibold font-sans">Provision:</span> {activeCitation.provision || activeCitation.citation}</p>}
             <p className="text-sm"><span className="font-semibold">Reference:</span> {formatCitationReference(activeCitation)}</p>
-            {activeCitation.notes && <p className="text-sm whitespace-pre-wrap">{activeCitation.notes}</p>}
+            {!isRichTextEmpty(activeCitation.notes) && (
+              <div className="ql-snow">
+                <div className="digest-rich-content ql-editor !p-0 text-sm leading-relaxed" dangerouslySetInnerHTML={{ __html: normalizeRichText(activeCitation.notes) }} />
+              </div>
+            )}
           </CardContent>
         </Card>
       )}
@@ -726,7 +735,12 @@ export default function LegalCitationsPage() {
             </div>
             <div className="space-y-2">
               <Label htmlFor="citNotes">Notes / Elements / Doctrine</Label>
-              <Textarea id="citNotes" value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Key doctrine, elements, or recitation significance..." rows={4} />
+              <RichTextEditor
+                value={notes}
+                onChange={setNotes}
+                placeholder="Key doctrine, elements, or recitation significance..."
+                editorClassName="[&_.ql-editor]:min-h-[140px]"
+              />
             </div>
             <DialogFooter className="pt-4 border-t border-border">
               <Button type="button" variant="outline" onClick={() => setModalOpen(false)}>Cancel</Button>
@@ -773,7 +787,14 @@ export default function LegalCitationsPage() {
                 <div className="flex items-center justify-between gap-2 mb-1"><p className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">Formatted Reference</p><Button variant="ghost" size="sm" className="h-6 px-2 text-[10px]" onClick={() => handleCopyReference(activeCitation)}><Copy className="h-3 w-3 mr-1" />Copy</Button></div>
                 <p className="text-sm leading-relaxed">{formatCitationReference(activeCitation)}</p>
               </div>
-              {activeCitation.notes && (<div><p className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground mb-1">Notes / Doctrine</p><p className="text-sm leading-relaxed whitespace-pre-wrap">{activeCitation.notes}</p></div>)}
+              {!isRichTextEmpty(activeCitation.notes) && (
+                <div>
+                  <p className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground mb-1">Notes / Doctrine</p>
+                  <div className="ql-snow">
+                    <div className="digest-rich-content ql-editor !p-0 text-sm leading-relaxed" dangerouslySetInnerHTML={{ __html: normalizeRichText(activeCitation.notes) }} />
+                  </div>
+                </div>
+              )}
               {(() => { const links = linksByCitationId[activeCitation.id] || []; return links.length > 0 ? (
                 <div><p className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground mb-2">Linked Case Digests</p><div className="flex flex-wrap gap-1.5">{links.map((d) => (<button key={d.id} type="button" onClick={() => { setExpanded(false); navigate(`/digests/${d.id}`); }} className="inline-flex items-center gap-1 rounded border border-border bg-muted/30 px-2 py-1 text-xs text-foreground/80 hover:bg-muted"><Link2 className="h-3 w-3 text-accent" /><span className="max-w-[220px] truncate">{d.case_title}</span></button>))}</div></div>
               ) : null; })()}
