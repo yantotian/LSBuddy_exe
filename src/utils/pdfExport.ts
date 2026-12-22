@@ -163,11 +163,11 @@ function decodeEntities(text: string): string {
       return Number.isFinite(code) ? String.fromCodePoint(code) : _;
     })
     .replace(/&nbsp;/g, ' ')
-    .replace(/&amp;/g, '&')
     .replace(/&lt;/g, '<')
     .replace(/&gt;/g, '>')
     .replace(/&quot;/g, '"')
-    .replace(/&#39;/g, "'");
+    .replace(/&#39;/g, "'")
+    .replace(/&amp;/g, '&');
 }
 
 function normalizeText(s: string): string {
