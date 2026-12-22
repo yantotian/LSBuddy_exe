@@ -34,7 +34,6 @@ import type {
 import { exportCaseDigestToPDF, sanitizeFileName, triggerBrowserPrint } from '@/utils/pdfExport';
 import { isRichTextEmpty, normalizeRichText } from '@/utils/richText';
 import { isSafeUrl } from '@/utils/safeUrl';
-import { ensureCanonicalLegalCitation } from '@/utils/legalCitationSync';
 
 export default function CaseDigestEditorPage() {
   const { id } = useParams<{ id: string }>();
@@ -91,7 +90,6 @@ export default function CaseDigestEditorPage() {
       relevant_provision: string;
       notes: string;
       sort_order: number;
-      legal_citation_id?: string | null;
     }>
   >([]);
 
@@ -439,38 +437,9 @@ export default function CaseDigestEditorPage() {
             };
           });
 
-        const validAuth = [] as Array<typeof validAuthInput[number] & { legal_citation_id?: string | null }>;
-        for (const a of validAuthInput) {
-          let legal_citation_id: string | null = null;
-          try {
-            const canonical = await ensureCanonicalLegalCitation(supabase as any, user.id, {
-              authority_type: a.authority_type,
-              authority_title: a.authority_title,
-              citation: a.citation,
-              relevant_provision: a.relevant_provision,
-              notes: a.notes,
-              subject_id: subjectId === 'none' ? null : (subjectId || null),
-            });
-            legal_citation_id = canonical?.id || null;
-          } catch {
-            legal_citation_id = null;
-          }
-          validAuth.push({ ...a, legal_citation_id });
-        }
-
-        if (validAuth.length > 0) {
-          const { error: insAuthErr } = await supabase.from('case_digest_authorities').insert(validAuth);
-          if (insAuthErr) {
-            // Backward compat if legal_citation_id column is not present yet.
-            const msg = String((insAuthErr as any)?.message || '').toLowerCase();
-            if (msg.includes('legal_citation_id')) {
-              const fallback = validAuth.map(({ legal_citation_id: _ignore, ...rest }) => rest);
-              const { error: retryErr } = await supabase.from('case_digest_authorities').insert(fallback);
-              if (retryErr) throw retryErr;
-            } else {
-              throw insAuthErr;
-            }
-          }
+        if (validAuthInput.length > 0) {
+          const { error: insAuthErr } = await supabase.from('case_digest_authorities').insert(validAuthInput);
+          if (insAuthErr) throw insAuthErr;
         }
       }
 
@@ -1313,11 +1282,7 @@ export default function CaseDigestEditorPage() {
                 <p className="text-xs text-muted-foreground italic">
                   No legal authorities added. Click "Add Authority" to record statutory bases.
                 </p>
-              ) : (
-                <p className="text-[11px] text-muted-foreground -mt-1">
-                  Saved authorities are consolidated into the Legal Citation Organizer (no duplicate citations).
-                </p>
-              )}
+              ) : null}
               {authorities.length > 0 && (
                 authorities.map((auth, index) => (
                   <div

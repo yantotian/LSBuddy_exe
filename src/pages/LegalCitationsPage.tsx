@@ -7,18 +7,16 @@
   ExternalLink,
   FileText,
   LayoutGrid,
-  Link2,
   List,
   Maximize2,
   Minimize2,
   Plus,
   Printer,
-  RefreshCw,
   Search,
   Trash2,
 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { useNavigate, useSearchParams } from 'react-router-dom';
+import { useSearchParams } from 'react-router-dom';
 import { toast } from 'sonner';
 import { EmptyState } from '@/components/common/EmptyState';
 import { RichTextEditor } from '@/components/common/RichTextEditor';
@@ -35,11 +33,10 @@ import { useAuth } from '@/contexts/AuthContext';
 import { fetchSubjects, supabase } from '@/db/client';
 import type { LegalCitation, Subject } from '@/types/database';
 import { exportCitationAsMarkdown, formatCitationReference } from '@/utils/legalCitationExport';
-import { buildCitationKey, consolidateLegalCitationsForUser, ensureCanonicalLegalCitation } from '@/utils/legalCitationSync';
+import { buildCitationKey } from '@/utils/legalCitationSync';
 import { isSafeUrl, safeHref } from '@/utils/safeUrl';
 import { isRichTextEmpty, normalizeRichText, richTextToPlainText } from '@/utils/richText';
 
-type CitationDigestLink = { id: string; case_title: string; gr_number?: string | null };
 type ViewMode = 'list' | 'grid';
 
 const VIEW_MODE_KEY = 'lexstudious.legalCitations.viewMode';
@@ -68,17 +65,13 @@ function typeLabel(value: string) {
 
 export default function LegalCitationsPage() {
   const { user } = useAuth();
-  const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
-  const digestFilter = searchParams.get('digest_id') || '';
   const citationFocus = searchParams.get('citationId') || '';
   const initialSubject = searchParams.get('subject_id') || 'all';
 
   const [citations, setCitations] = useState<LegalCitation[]>([]);
   const [subjects, setSubjects] = useState<Subject[]>([]);
-  const [linksByCitationId, setLinksByCitationId] = useState<Record<string, CitationDigestLink[]>>({});
   const [loading, setLoading] = useState(true);
-  const [consolidating, setConsolidating] = useState(false);
 
   const [searchQuery, setSearchQuery] = useState('');
   const [typeFilter, setTypeFilter] = useState('all');
@@ -124,53 +117,18 @@ export default function LegalCitationsPage() {
     if (!user) return;
     setLoading(true);
     try {
-      const [{ data: sData }, { data: cData, error }, { data: dData }] = await Promise.all([
+      const [{ data: sData }, { data: cData, error }] = await Promise.all([
         fetchSubjects(user.id),
         supabase
           .from('legal_citations')
           .select('*, subjects(subject_name, course_code, color_tag)')
           .eq('user_id', user.id)
           .order('authority_title', { ascending: true }),
-        supabase
-          .from('case_digests')
-          .select('id, case_title, gr_number')
-          .eq('user_id', user.id),
       ]);
 
       if (error) throw error;
-      const digestRows = (dData || []) as CitationDigestLink[];
-      const digestById = new Map(digestRows.map((d) => [d.id, d]));
-      const digestIds = digestRows.map((d) => d.id);
-      let authorityRows: any[] = [];
-      if (digestIds.length > 0) {
-        const { data: aData } = await supabase
-          .from('case_digest_authorities')
-          .select('id, case_digest_id, legal_citation_id, authority_type, authority_title, citation, relevant_provision')
-          .in('case_digest_id', digestIds);
-        authorityRows = aData || [];
-      }
-
-      const citationsRows = (cData || []) as LegalCitation[];
-      const citationIdByKey = new Map<string, string>();
-      for (const c of citationsRows) {
-        const stableKey = buildCitationKey(c as any);
-        citationIdByKey.set(stableKey, c.id);
-        // Also index legacy stored key shape so older rows still resolve.
-        if (c.citation_key && c.citation_key !== stableKey) citationIdByKey.set(c.citation_key, c.id);
-      }
-      const map: Record<string, CitationDigestLink[]> = {};
-      for (const a of authorityRows) {
-        const key = buildCitationKey(a);
-        const cid = a.legal_citation_id || citationIdByKey.get(key);
-        if (!cid) continue;
-        const digest = digestById.get(a.case_digest_id);
-        if (!digest) continue;
-        const list = map[cid] || (map[cid] = []);
-        if (!list.some((d) => d.id === digest.id)) list.push(digest);
-      }
       setSubjects(sData || []);
-      setCitations(citationsRows);
-      setLinksByCitationId(map);
+      setCitations((cData || []) as LegalCitation[]);
     } catch (err: any) {
       toast.error('Failed to load legal citations: ' + err.message);
     } finally {
@@ -238,17 +196,9 @@ export default function LegalCitationsPage() {
         const key = buildCitationKey(input);
         const duplicate = citations.find((c) => c.id !== editingCitation.id && (c.citation_key || buildCitationKey(c as any)) === key);
         if (duplicate) {
-          const canonical = await ensureCanonicalLegalCitation(supabase as any, user.id, { ...duplicate, ...input } as any);
-          if (canonical) {
-            await supabase.from('case_digest_authorities').update({ legal_citation_id: canonical.id }).eq('legal_citation_id', editingCitation.id);
-            if (editingCitation.id !== canonical.id) {
-              await supabase.from('legal_citations').delete().eq('id', editingCitation.id);
-            }
-            toast.success('Merged into existing canonical citation (no duplicates kept)');
-            setModalOpen(false);
-            await fetchData();
-            return;
-          }
+          toast.error('A citation with the same key details already exists.');
+          setSaving(false);
+          return;
         }
         const payload: any = { ...input, citation_key: key, updated_at: new Date().toISOString() };
         let { data: updated, error } = await supabase
@@ -270,12 +220,26 @@ export default function LegalCitationsPage() {
         if (updated) setActiveCitation(updated as LegalCitation);
         toast.success('Citation updated');
       } else {
-        const canonical = await ensureCanonicalLegalCitation(supabase as any, user.id, input as any);
-        const existed = citations.some((c) => c.id === canonical?.id);
-        toast.success(existed ? 'Existing citation reused (no duplicate created)' : 'Citation recorded');
-        if (canonical) {
-          setActiveCitation(canonical as unknown as LegalCitation);
-          const s = (canonical as any).subject_id || 'all';
+        const key = buildCitationKey(input);
+        const payload: any = { ...input, user_id: user.id, citation_key: key };
+        let { data: created, error } = await supabase
+          .from('legal_citations')
+          .insert(payload)
+          .select('*, subjects(subject_name, course_code, color_tag)')
+          .single();
+        if (error && String(error.message || '').toLowerCase().includes('citation_key')) {
+          const { citation_key: _ck, ...fallback } = payload;
+          ({ data: created, error } = await supabase
+            .from('legal_citations')
+            .insert(fallback)
+            .select('*, subjects(subject_name, course_code, color_tag)')
+            .single());
+        }
+        if (error) throw error;
+        toast.success('Citation recorded');
+        if (created) {
+          setActiveCitation(created as LegalCitation);
+          const s = (created as any).subject_id || 'all';
           if (s !== selectedSubject) setSelectedSubject(s);
         }
       }
@@ -291,7 +255,6 @@ export default function LegalCitationsPage() {
   const handleDelete = async () => {
     if (!deleteCitationId) return;
     try {
-      await supabase.from('case_digest_authorities').update({ legal_citation_id: null }).eq('legal_citation_id', deleteCitationId);
       const { error } = await supabase.from('legal_citations').delete().eq('id', deleteCitationId);
       if (error) throw error;
       toast.success('Citation deleted');
@@ -300,20 +263,6 @@ export default function LegalCitationsPage() {
       setCitations((prev) => prev.filter((c) => c.id !== deleteCitationId));
     } catch (err: any) {
       toast.error('Failed to delete citation: ' + err.message);
-    }
-  };
-
-  const handleConsolidate = async () => {
-    if (!user) return;
-    setConsolidating(true);
-    try {
-      const res = await consolidateLegalCitationsForUser(supabase as any, user.id);
-      toast.success(`Consolidated citations. Merged duplicates: ${res.merged}, linked authorities: ${res.linked}.`);
-      await fetchData();
-    } catch (err: any) {
-      toast.error('Consolidation failed: ' + err.message);
-    } finally {
-      setConsolidating(false);
     }
   };
 
@@ -328,14 +277,12 @@ export default function LegalCitationsPage() {
       (c.gr_number && c.gr_number.toLowerCase().includes(q));
     const matchesType = typeFilter === 'all' || c.authority_type === typeFilter;
     const matchesSubject = selectedSubject === 'all' || c.subject_id === selectedSubject;
-    const links = linksByCitationId[c.id] || [];
-    const matchesDigest = !digestFilter || links.some((d) => d.id === digestFilter);
-    return matchesSearch && matchesType && matchesSubject && matchesDigest;
+    return matchesSearch && matchesType && matchesSubject;
   };
 
   const filteredCitations = useMemo(
     () => citations.filter(matchesFilters),
-    [citations, searchQuery, typeFilter, selectedSubject, digestFilter, linksByCitationId]
+    [citations, searchQuery, typeFilter, selectedSubject]
   );
 
   const subjectKeyOf = (c: LegalCitation) => c.subject_id ?? '__none__';
@@ -398,13 +345,12 @@ export default function LegalCitationsPage() {
     }
     if (filteredCitations.length === 0) { setActiveCitation(null); return; }
     setActiveCitation((prev) => (prev && filteredCitations.some((c) => c.id === prev.id) ? prev : filteredCitations[0]));
-  }, [citations, searchQuery, typeFilter, selectedSubject, digestFilter, citationFocus, loading]);
+  }, [citations, searchQuery, typeFilter, selectedSubject, citationFocus, loading]);
 
   const handleExport = (cit: LegalCitation) => {
     setExporting(true);
     try {
-      const links = (linksByCitationId[cit.id] || []).map((d) => d.case_title);
-      const res = exportCitationAsMarkdown(cit, cit.subjects?.subject_name, links);
+      const res = exportCitationAsMarkdown(cit, cit.subjects?.subject_name, []);
       if (res.success) toast.success(res.message); else toast.error(res.message);
     } finally { setExporting(false); }
   };
@@ -424,7 +370,7 @@ export default function LegalCitationsPage() {
     .map((c, i) => `${i + 1}. ${formatCitationReference(c)}`)
     .join('\n');
 
-  const activeDigestName = digestFilter ? (Object.values(linksByCitationId).flat().find((d) => d.id === digestFilter)?.case_title || 'selected case digest') : null;
+
 
   const openExpanded = (cit: LegalCitation) => {
     if (activeCitation?.id !== cit.id) keepExpandedRef.current = true;
@@ -444,28 +390,18 @@ export default function LegalCitationsPage() {
           <p className="text-[11px] text-muted-foreground/80">{citations.length} citation{citations.length === 1 ? '' : 's'} cataloged{filteredCitations.length !== citations.length ? ` • ${filteredCitations.length} shown` : ''}</p>
         </div>
         <div className="flex items-center gap-2 flex-wrap shrink-0">
-          <Button variant="outline" size="sm" onClick={handleConsolidate} disabled={consolidating || loading} title="Merge duplicate citations and relink case digest authorities">
-            <RefreshCw className={`h-4 w-4 mr-1.5 ${consolidating ? 'animate-spin' : ''}`} />
-            {consolidating ? 'Consolidating...' : 'Consolidate'}
-          </Button>
           <Button variant="outline" onClick={() => setReferenceListOpen(true)}>
             <FileText className="h-4 w-4 mr-1.5" />
             Format Reference List
           </Button>
           <Button onClick={handleOpenCreate}>
             <Plus className="h-4 w-4 mr-1.5" />
-            Add Citation
+            Record Authority
           </Button>
         </div>
       </div>
 
-      {digestFilter && (
-        <div className="flex items-center gap-2 text-xs print:hidden">
-          <Badge variant="secondary" className="gap-1"><Link2 className="h-3 w-3" />Connected to: {activeDigestName}</Badge>
-          <Button variant="ghost" size="sm" className="h-7 px-2 text-xs" onClick={() => { const next = new URLSearchParams(searchParams); next.delete('digest_id'); setSearchParams(next, { replace: true }); }}>Clear filter</Button>
-          <Button variant="ghost" size="sm" className="h-7 px-2 text-xs" onClick={() => navigate(`/digests/${digestFilter}`)}>Open digest</Button>
-        </div>
-      )}
+
 
       <div className="print:hidden flex flex-col sm:flex-row gap-3">
         <div className="relative flex-1">
@@ -502,7 +438,7 @@ export default function LegalCitationsPage() {
             {loading ? (
               <div className="space-y-3">{[1,2,3].map((n) => <Card key={n} className="animate-pulse h-28 bg-muted/30" />)}</div>
             ) : filteredCitations.length === 0 ? (
-              <EmptyState iconType="citations" title="No legal citations cataloged" description={searchQuery || typeFilter !== 'all' || digestFilter || selectedSubject !== 'all' ? 'No authorities matched your filters.' : 'Catalog statutory provisions, constitutional doctrines, and jurisprudence. Save authorities in Case Digests to auto-consolidate here.'} actionLabel="Add Legal Authority" onAction={handleOpenCreate} />
+              <EmptyState iconType="citations" title="No legal citations cataloged" description={searchQuery || typeFilter !== 'all' || selectedSubject !== 'all' ? 'No authorities matched your filters.' : 'Catalog statutory provisions, constitutional doctrines, and jurisprudence for legal reference.'} actionLabel="Add Legal Authority" onAction={handleOpenCreate} />
             ) : (
               groupedCitations.map((group) => (
                 <div key={group.key} className="space-y-2">
@@ -512,14 +448,12 @@ export default function LegalCitationsPage() {
                   </div>
                   {group.citations.map((cit) => {
                     const isSelected = activeCitation?.id === cit.id;
-                    const digestLinks = linksByCitationId[cit.id] || [];
                     return (
                       <Card key={cit.id} className={`transition-all border-border hover:shadow-xs cursor-pointer ${isSelected ? 'ring-2 ring-primary border-primary bg-card' : 'bg-card/70 hover:bg-card'}`} onClick={() => { setActiveCitation(cit); const s = cit.subject_id || 'all'; if (s !== selectedSubject) setSelectedSubject(s); syncCitationIdParam(cit.id); }}>
                         <CardHeader className="py-3 px-4">
                           <div className="space-y-1.5 min-w-0">
                             <div className="flex items-center gap-1.5 flex-wrap">
                               <Badge variant="outline" className="text-[9px] font-mono">{typeLabel(cit.authority_type)}</Badge>
-                              {digestLinks.length > 0 && <Badge variant="secondary" className="text-[9px]">{digestLinks.length} case{digestLinks.length > 1 ? 's' : ''}</Badge>}
                             </div>
                             <CardTitle className="font-serif text-base leading-snug line-clamp-2">{cit.authority_title}</CardTitle>
                             {(cit.provision || cit.citation || cit.gr_number) && (
@@ -547,7 +481,7 @@ export default function LegalCitationsPage() {
                       <div className="flex items-center gap-2 flex-wrap min-w-0">
                         <Badge variant="outline" className="text-[10px] font-mono">{typeLabel(activeCitation.authority_type)}</Badge>
                         {activeCitation.subjects && <Badge variant="outline" className="font-mono text-xs min-w-0 max-w-full whitespace-normal break-words">{activeCitation.subjects.subject_name}</Badge>}
-                        {(linksByCitationId[activeCitation.id]?.length || 0) > 0 && <Badge variant="secondary" className="text-[10px]">{linksByCitationId[activeCitation.id].length} linked case{linksByCitationId[activeCitation.id].length === 1 ? '' : 's'}</Badge>}
+
                       </div>
                       <CardTitle className="font-semibold min-w-0 break-words font-serif text-2xl tracking-tight print:text-2xl print:text-black">{activeCitation.authority_title}</CardTitle>
                       <div className="text-xs font-mono text-muted-foreground print:text-black/70 flex flex-wrap items-center gap-x-3 gap-y-0.5">
@@ -590,18 +524,7 @@ export default function LegalCitationsPage() {
                       </div>
                     </div>
                   )}
-                  {(() => { const links = linksByCitationId[activeCitation.id] || []; return links.length > 0 ? (
-                    <div>
-                      <p className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground mb-2">Linked Case Digests</p>
-                      <div className="flex flex-wrap gap-1.5">
-                        {links.map((d) => (
-                          <button key={d.id} type="button" onClick={() => navigate(`/digests/${d.id}`)} className="inline-flex items-center gap-1 rounded border border-border bg-muted/30 px-2 py-1 text-xs text-foreground/80 hover:bg-muted" title={d.gr_number || d.case_title}>
-                            <Link2 className="h-3 w-3 text-accent" /><span className="max-w-[220px] truncate">{d.case_title}</span>
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-                  ) : null; })()}
+
                   {safeHref(activeCitation.source_url) ? (
                     <a href={safeHref(activeCitation.source_url)} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 text-xs text-accent hover:underline">Official Source <ExternalLink className="h-3 w-3" /></a>
                   ) : activeCitation.source_url ? <span className="text-xs text-muted-foreground">Unsafe URL hidden</span> : null}
@@ -617,7 +540,7 @@ export default function LegalCitationsPage() {
           {loading ? (
             <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">{[1,2,3,4,5,6].map((n) => <Card key={n} className="animate-pulse h-52 bg-muted/30" />)}</div>
           ) : filteredCitations.length === 0 ? (
-            <EmptyState iconType="citations" title="No legal citations cataloged" description={searchQuery || typeFilter !== 'all' || digestFilter || selectedSubject !== 'all' ? 'No authorities matched your filters.' : 'Catalog statutory provisions, constitutional doctrines, and jurisprudence. Save authorities in Case Digests to auto-consolidate here.'} actionLabel="Add Legal Authority" onAction={handleOpenCreate} />
+            <EmptyState iconType="citations" title="No legal citations cataloged" description={searchQuery || typeFilter !== 'all' || selectedSubject !== 'all' ? 'No authorities matched your filters.' : 'Catalog statutory provisions, constitutional doctrines, and jurisprudence for legal reference.'} actionLabel="Add Legal Authority" onAction={handleOpenCreate} />
           ) : (
             groupedCitations.map((group) => (
               <section key={group.key} className="space-y-3">
@@ -629,7 +552,6 @@ export default function LegalCitationsPage() {
                 <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
                   {group.citations.map((cit) => {
                     const isSelected = activeCitation?.id === cit.id;
-                    const digestLinks = linksByCitationId[cit.id] || [];
                     return (
                       <Card key={cit.id} role="button" tabIndex={0} aria-label={`Open citation ${cit.authority_title}`} onClick={() => openExpanded(cit)} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openExpanded(cit); } }} className={`h-full flex flex-col border-border hover:shadow-md transition-shadow cursor-pointer ${isSelected ? 'ring-2 ring-primary border-primary' : ''}`}>
                         <div className="h-1.5 w-full rounded-t-xl" style={{ backgroundColor: group.color || '#8B1E1E' }} />
@@ -639,7 +561,6 @@ export default function LegalCitationsPage() {
                               <Badge variant="outline" className="text-[9px] font-mono w-fit">{typeLabel(cit.authority_type)}</Badge>
                               <CardTitle className="font-serif text-base leading-snug line-clamp-2 break-words min-w-0">{cit.authority_title}</CardTitle>
                             </div>
-                            {digestLinks.length > 0 && <Badge variant="secondary" className="text-[9px] shrink-0" title={`${digestLinks.length} linked case digest(s)`}>{digestLinks.length}</Badge>}
                           </div>
                           {(cit.provision || cit.citation) && <CardDescription className="font-mono text-[11px] line-clamp-1 mt-1">{cit.provision || cit.citation}</CardDescription>}
                         </CardHeader>
@@ -757,7 +678,7 @@ export default function LegalCitationsPage() {
               <div className="flex items-center gap-2 flex-wrap">
                 {activeCitation && <Badge variant="outline" className="text-[10px] font-mono">{typeLabel(activeCitation.authority_type)}</Badge>}
                 {activeCitation?.subjects && <Badge variant="outline" className="font-mono text-xs min-w-0 max-w-full whitespace-normal break-words shrink-0">{activeCitation.subjects.subject_name}</Badge>}
-                {(activeCitation && (linksByCitationId[activeCitation.id]?.length || 0) > 0) && <Badge variant="secondary" className="text-[10px]">{linksByCitationId[activeCitation.id].length} linked case{linksByCitationId[activeCitation.id].length === 1 ? '' : 's'}</Badge>}
+
               </div>
               <div className="ml-auto flex flex-wrap items-center justify-end gap-1.5 pr-6 print:hidden">
                 <Button type="button" variant="outline" size="sm" onClick={() => goToAdjacent(-1)} disabled={!canGoPrev} className="text-xs h-8 px-2" title="Previous citation" aria-label="Previous citation"><ChevronLeft className="h-3.5 w-3.5" /></Button>
@@ -795,9 +716,7 @@ export default function LegalCitationsPage() {
                   </div>
                 </div>
               )}
-              {(() => { const links = linksByCitationId[activeCitation.id] || []; return links.length > 0 ? (
-                <div><p className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground mb-2">Linked Case Digests</p><div className="flex flex-wrap gap-1.5">{links.map((d) => (<button key={d.id} type="button" onClick={() => { setExpanded(false); navigate(`/digests/${d.id}`); }} className="inline-flex items-center gap-1 rounded border border-border bg-muted/30 px-2 py-1 text-xs text-foreground/80 hover:bg-muted"><Link2 className="h-3 w-3 text-accent" /><span className="max-w-[220px] truncate">{d.case_title}</span></button>))}</div></div>
-              ) : null; })()}
+
               {safeHref(activeCitation.source_url) && <a href={safeHref(activeCitation.source_url)} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 text-xs text-accent hover:underline">Official Source <ExternalLink className="h-3 w-3" /></a>}
             </div>
           )}

@@ -194,18 +194,9 @@ export default function CaseDigestViewPage() {
           relevant_provision: a.relevant_provision,
           notes: a.notes,
           sort_order: a.sort_order,
-          legal_citation_id: a.legal_citation_id || null,
         }));
         const { error: insAuthErr } = await supabase.from('case_digest_authorities').insert(clonedAuth);
-        if (insAuthErr) {
-          const msg = String((insAuthErr as any)?.message || '').toLowerCase();
-          if (msg.includes('legal_citation_id')) {
-            const fallback = clonedAuth.map(({ legal_citation_id: _ignore, ...rest }: any) => rest);
-            await supabase.from('case_digest_authorities').insert(fallback);
-          } else {
-            throw insAuthErr;
-          }
-        }
+        if (insAuthErr) throw insAuthErr;
       }
 
       toast.success('Digest duplicated. Navigating to copy...');
@@ -286,14 +277,7 @@ export default function CaseDigestViewPage() {
                 {digest.subjects.subject_name}
               </Badge>
             )}
-            <Button
-              variant="ghost"
-              size="sm"
-              className="h-7 px-2 text-[10px]"
-              onClick={() => navigate(`/citations?digest_id=${digest.id}`)}
-            >
-              Citations
-            </Button>
+
           </div>
         </div>
 

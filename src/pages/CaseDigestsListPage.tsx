@@ -176,18 +176,9 @@ export default function CaseDigestsListPage() {
           relevant_provision: a.relevant_provision,
           notes: a.notes,
           sort_order: a.sort_order,
-          legal_citation_id: a.legal_citation_id || null,
         }));
         const { error: insAuthErr } = await supabase.from('case_digest_authorities').insert(clonedAuth);
-        if (insAuthErr) {
-          const msg = String((insAuthErr as any)?.message || '').toLowerCase();
-          if (msg.includes('legal_citation_id')) {
-            const fallback = clonedAuth.map(({ legal_citation_id: _ignore, ...rest }: any) => rest);
-            await supabase.from('case_digest_authorities').insert(fallback);
-          } else {
-            throw insAuthErr;
-          }
-        }
+        if (insAuthErr) throw insAuthErr;
       }
 
       toast.success('Case digest duplicated successfully');
