@@ -162,12 +162,17 @@ function decodeEntities(text: string): string {
       const code = Number.parseInt(hex, 16);
       return Number.isFinite(code) ? String.fromCodePoint(code) : _;
     })
-    .replace(/&nbsp;/g, ' ')
-    .replace(/&lt;/g, '<')
-    .replace(/&gt;/g, '>')
-    .replace(/&quot;/g, '"')
-    .replace(/&#39;/g, "'")
-    .replace(/&amp;/g, '&');
+    .replace(/&(nbsp|lt|gt|quot|amp|#39);/g, (entity) => {
+      const entities: Record<string, string> = {
+        '&nbsp;': ' ',
+        '&lt;': '<',
+        '&gt;': '>',
+        '&quot;': '"',
+        '&#39;': "'",
+        '&amp;': '&',
+      };
+      return entities[entity] ?? entity;
+    });
 }
 
 function normalizeText(s: string): string {

@@ -34,7 +34,15 @@ export function richTextToPlainText(html: string | null | undefined): string {
     doc.innerHTML = text;
     return doc.value.replace(/\u00a0/g, ' ').replace(/\n{3,}/g, '\n\n').trim();
   }
-  return text.replace(/&nbsp;/g, ' ').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&').trim();
+  const entities: Record<string, string> = {
+    '&nbsp;': ' ',
+    '&lt;': '<',
+    '&gt;': '>',
+    '&quot;': '"',
+    '&#39;': "'",
+    '&amp;': '&',
+  };
+  return text.replace(/&(nbsp|lt|gt|quot|amp|#39);/g, (m) => entities[m] ?? m).trim();
 }
 
 export function normalizeRichText(html: string | null | undefined): string {
