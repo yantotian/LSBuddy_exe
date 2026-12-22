@@ -1,11 +1,17 @@
 ﻿export function isRichTextEmpty(html: string | null | undefined): boolean {
   if (!html) return true;
-  const normalized = String(html)
+  let normalized = String(html)
     .replace(/<br\s*\/?>/gi, '')
     .replace(/&nbsp;/gi, ' ')
-    .replace(/<p>\s*<\/p>/gi, '')
-    .replace(/<[^>]*>/g, '')
-    .trim();
+    .replace(/<p>\s*<\/p>/gi, '');
+
+  let previous: string;
+  do {
+    previous = normalized;
+    normalized = normalized.replace(/<[^>]*>/g, '');
+  } while (normalized !== previous);
+
+  normalized = normalized.trim();
   return normalized.length === 0;
 }
 
