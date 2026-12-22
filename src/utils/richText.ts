@@ -34,7 +34,7 @@ export function richTextToPlainText(html: string | null | undefined): string {
     doc.innerHTML = text;
     return doc.value.replace(/\u00a0/g, ' ').replace(/\n{3,}/g, '\n\n').trim();
   }
-  return text.replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').trim();
+  return text.replace(/&nbsp;/g, ' ').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&').trim();
 }
 
 export function normalizeRichText(html: string | null | undefined): string {
