@@ -224,13 +224,23 @@ function parseInline(node: Node, style: InlineStyle, link?: string): InlineRun[]
   return runs;
 }
 
+function sanitizeRichHtml(html: string): string {
+  let s = html.replace(/<\s*(script|style|iframe|object|embed|link|meta|base|form|noscript)[^>]*>[\s\S]*?<\s*\/\s*\1\s*>/gi, '');
+  s = s.replace(/<\s*(script|style|iframe|object|embed|link|meta|base|form|noscript)\b[^>]*\/?>/gi, '');
+  s = s.replace(/\son\w+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, '');
+  s = s.replace(/\s(href|src|action|formaction)\s*=\s*(")\s*(?:javascript|vbscript):[^"]*"/gi, ' $1="#"');
+  s = s.replace(/\s(href|src|action|formaction)\s*=\s*(')\s*(?:javascript|vbscript):[^']*'/gi, " $1='#'");
+  s = s.replace(/\s(href|src|action|formaction)\s*=\s*(?:javascript|vbscript):[^\s>]*/gi, ' $1="#"');
+  return s;
+}
+
 function parseBlocksFromHtml(html?: string | null): Block[] {
   if (!html || !String(html).trim()) return [];
   const raw = String(html).trim();
   if (!/<[a-z][\s\S]*>/i.test(raw)) {
     return raw.split(/\n{2,}/).map(p => p.trim()).filter(Boolean).map(p => ({ type: 'paragraph', runs: [{ text: p }] }));
   }
-  const doc = new DOMParser().parseFromString(`<!doctype html><body>${raw}</body>`, 'text/html');
+  const doc = new DOMParser().parseFromString(`<!doctype html><body>${sanitizeRichHtml(raw)}</body>`, 'text/html');
   const body = doc.body;
   const blocks: Block[] = [];
 
@@ -762,7 +772,7 @@ export async function exportCaseDigestToPDF(
       content.push(...sectionHeading(issueTitle, layout.sectionTitleSize));
       if (!issues.length) content.push({ text: '[No legal issues specified]', italics: true, color: '#777777', fontSize: 9, margin: [4,0,0,2] });
       else issues.forEach((iss, idx) => {
-        const issueRuns = cleanRuns(parseInline(new DOMParser().parseFromString(`<div>${iss.issue_text || ''}</div>`, 'text/html').body, {}));
+        const issueRuns = cleanRuns(parseInline(new DOMParser().parseFromString(`<div>${sanitizeRichHtml(String(iss.issue_text || ''))}</div>`, 'text/html').body, {}));
         content.push(textNode([{ text: `ISSUE ${idx + 1}: `, bold: true }, ...(issueRuns.length ? issueRuns : [{ text: '[No issue text]', italic: true }])], { fontSize: 9.5, margin: [4,0,0,2], alignment: 'justify' }) as any);
         content.push({ text: 'RULING:', bold: true, fontSize: 8.5, color: '#555555', margin: [14,0,0,2] });
         if (!isRichTextEmpty(iss.ruling_text)) content.push(...richContent(iss.ruling_text, bodyFontSize, 14));
