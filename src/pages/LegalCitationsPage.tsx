@@ -1,43 +1,39 @@
-﻿import {
-  ChevronLeft,
-  ChevronRight,
+import {
   Copy,
   Download,
-  Edit2,
   ExternalLink,
   FileText,
   LayoutGrid,
   List,
   Maximize2,
   Minimize2,
-  Plus,
   Printer,
   Search,
-  Trash2,
 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { toast } from 'sonner';
 import { EmptyState } from '@/components/common/EmptyState';
-import { RichTextEditor } from '@/components/common/RichTextEditor';
-import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from '@/components/ui/alert-dialog';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
-import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Textarea } from '@/components/ui/textarea';
 import { useAuth } from '@/contexts/AuthContext';
 import { fetchSubjects, supabase } from '@/db/client';
 import type { LegalCitation, Subject } from '@/types/database';
 import { exportCitationAsMarkdown, formatCitationReference } from '@/utils/legalCitationExport';
-import { buildCitationKey } from '@/utils/legalCitationSync';
 import { safeHref } from '@/utils/safeUrl';
 import { isRichTextEmpty, normalizeRichText, richTextToPlainText } from '@/utils/richText';
 
 type ViewMode = 'list' | 'grid';
+
+type DigestCitation = LegalCitation & {
+  case_digest_id?: string | null;
+  case_digests?: { id: string; case_title: string; gr_number: string | null; subject_id?: string | null } | null;
+};
 
 const VIEW_MODE_KEY = 'lexstudious.legalCitations.viewMode';
 
@@ -69,7 +65,7 @@ export default function LegalCitationsPage() {
   const citationFocus = searchParams.get('citationId') || '';
   const initialSubject = searchParams.get('subject_id') || 'all';
 
-  const [citations, setCitations] = useState<LegalCitation[]>([]);
+  const [citations, setCitations] = useState<DigestCitation[]>([]);
   const [subjects, setSubjects] = useState<Subject[]>([]);
   const [loading, setLoading] = useState(true);
 
@@ -77,23 +73,13 @@ export default function LegalCitationsPage() {
   const [typeFilter, setTypeFilter] = useState('all');
   const [selectedSubject, setSelectedSubject] = useState(initialSubject);
   const [viewMode, setViewMode] = useState<ViewMode>(readViewMode);
-  const [activeCitation, setActiveCitation] = useState<LegalCitation | null>(null);
+  const [activeCitation, setActiveCitation] = useState<DigestCitation | null>(null);
   const [expanded, setExpanded] = useState(false);
   const keepExpandedRef = useRef(false);
   const expandedContentRef = useRef<HTMLDivElement | null>(null);
-  const touchStartXRef = useRef<number | null>(null);
   const handledCitationFocusRef = useRef<string>('');
 
-  const [modalOpen, setModalOpen] = useState(false);
-  const [editingCitation, setEditingCitation] = useState<LegalCitation | null>(null);
-  const [authorityTitle, setAuthorityTitle] = useState('');
-  const [authorityType, setAuthorityType] = useState('statute');
-  const [citationText, setCitationText] = useState('');
-  const [provision, setProvision] = useState('');
-  const [notes, setNotes] = useState('');
-  const [saving, setSaving] = useState(false);
   const [referenceListOpen, setReferenceListOpen] = useState(false);
-  const [deleteCitationId, setDeleteCitationId] = useState<string | null>(null);
   const [exporting, setExporting] = useState(false);
 
   const changeViewMode = (mode: ViewMode) => {
@@ -114,18 +100,41 @@ export default function LegalCitationsPage() {
     if (!user) return;
     setLoading(true);
     try {
-      const [{ data: sData }, { data: cData, error }] = await Promise.all([
+      const [{ data: sData }, { data: dData, error: dErr }] = await Promise.all([
         fetchSubjects(user.id),
         supabase
-          .from('legal_citations')
-          .select('*, subjects(subject_name, course_code, color_tag)')
+          .from('case_digests')
+          .select('id, case_title, gr_number, subject_id, case_digest_authorities(*), subjects(subject_name, course_code, color_tag)')
           .eq('user_id', user.id)
-          .order('authority_title', { ascending: true }),
+          .order('case_title', { ascending: true }),
       ]);
 
-      if (error) throw error;
+      if (dErr) throw dErr;
       setSubjects(sData || []);
-      setCitations((cData || []) as LegalCitation[]);
+
+      const rows: DigestCitation[] = ((dData || []) as any[]).flatMap((d) => {
+        const auths = Array.isArray(d.case_digest_authorities) ? d.case_digest_authorities : [];
+        return auths.map((a: any) => ({
+          id: a.id,
+          user_id: user.id,
+          subject_id: d.subject_id || null,
+          authority_type: a.authority_type || 'other',
+          authority_title: a.authority_title || '',
+          citation: a.citation || null,
+          gr_number: d.gr_number || null,
+          decision_date: null,
+          provision: a.relevant_provision || null,
+          source_url: null,
+          notes: a.notes || null,
+          created_at: a.created_at || d.created_at || new Date().toISOString(),
+          updated_at: a.created_at || d.updated_at || new Date().toISOString(),
+          subjects: d.subjects || null,
+          case_digest_id: d.id,
+          case_digests: { id: d.id, case_title: d.case_title, gr_number: d.gr_number || null, subject_id: d.subject_id || null },
+        }));
+      }).sort((a, b) => (a.authority_title || '').localeCompare(b.authority_title || ''));
+
+      setCitations(rows);
     } catch (err: any) {
       toast.error('Failed to load legal citations: ' + err.message);
     } finally {
@@ -142,117 +151,7 @@ export default function LegalCitationsPage() {
 
   useEffect(() => { if (expanded) expandedContentRef.current?.scrollTo({ top: 0 }); }, [expanded, activeCitation?.id]);
 
-  const handleOpenCreate = () => {
-    setEditingCitation(null);
-    setAuthorityTitle('');
-    setAuthorityType('statute');
-    setCitationText('');
-    setProvision('');
-    setNotes('');
-    setModalOpen(true);
-  };
 
-  const handleOpenEdit = (cit: LegalCitation) => {
-    setEditingCitation(cit);
-    setAuthorityTitle(cit.authority_title);
-    setAuthorityType(cit.authority_type);
-    setCitationText(cit.citation || '');
-    setProvision(cit.provision || '');
-    setNotes(normalizeRichText(cit.notes || ''));
-    setModalOpen(true);
-  };
-
-  const handleSave = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!authorityTitle.trim()) { toast.error('Title / Statute Name is required'); return; }
-    if (!user) return;
-    setSaving(true);
-    try {
-      const input = {
-        authority_title: authorityTitle.trim(),
-        authority_type: authorityType,
-        subject_id: editingCitation ? (editingCitation.subject_id || null) : (selectedSubject !== 'all' ? selectedSubject : null),
-        citation: citationText.trim() || null,
-        gr_number: editingCitation?.gr_number || null,
-        decision_date: editingCitation?.decision_date || null,
-        provision: provision.trim() || null,
-        source_url: editingCitation?.source_url || null,
-        notes: isRichTextEmpty(notes) ? null : notes,
-      };
-
-      if (editingCitation) {
-        const key = buildCitationKey(input);
-        const duplicate = citations.find((c) => c.id !== editingCitation.id && (c.citation_key || buildCitationKey(c as any)) === key);
-        if (duplicate) {
-          toast.error('A citation with the same key details already exists.');
-          setSaving(false);
-          return;
-        }
-        const payload: any = { ...input, citation_key: key, updated_at: new Date().toISOString() };
-        let { data: updated, error } = await supabase
-          .from('legal_citations')
-          .update(payload)
-          .eq('id', editingCitation.id)
-          .select('*, subjects(subject_name, course_code, color_tag)')
-          .single();
-        if (error && String(error.message || '').toLowerCase().includes('citation_key')) {
-          const { citation_key: _ck, ...fallback } = payload;
-          ({ data: updated, error } = await supabase
-            .from('legal_citations')
-            .update(fallback)
-            .eq('id', editingCitation.id)
-            .select('*, subjects(subject_name, course_code, color_tag)')
-            .single());
-        }
-        if (error) throw error;
-        if (updated) setActiveCitation(updated as LegalCitation);
-        toast.success('Citation updated');
-      } else {
-        const key = buildCitationKey(input);
-        const payload: any = { ...input, user_id: user.id, citation_key: key };
-        let { data: created, error } = await supabase
-          .from('legal_citations')
-          .insert(payload)
-          .select('*, subjects(subject_name, course_code, color_tag)')
-          .single();
-        if (error && String(error.message || '').toLowerCase().includes('citation_key')) {
-          const { citation_key: _ck, ...fallback } = payload;
-          ({ data: created, error } = await supabase
-            .from('legal_citations')
-            .insert(fallback)
-            .select('*, subjects(subject_name, course_code, color_tag)')
-            .single());
-        }
-        if (error) throw error;
-        toast.success('Citation recorded');
-        if (created) {
-          setActiveCitation(created as LegalCitation);
-          const s = (created as any).subject_id || 'all';
-          if (s !== selectedSubject) setSelectedSubject(s);
-        }
-      }
-      setModalOpen(false);
-      await fetchData();
-    } catch (err: any) {
-      toast.error('Error saving citation: ' + err.message);
-    } finally {
-      setSaving(false);
-    }
-  };
-
-  const handleDelete = async () => {
-    if (!deleteCitationId) return;
-    try {
-      const { error } = await supabase.from('legal_citations').delete().eq('id', deleteCitationId);
-      if (error) throw error;
-      toast.success('Citation deleted');
-      if (activeCitation?.id === deleteCitationId) setActiveCitation(null);
-      setDeleteCitationId(null);
-      setCitations((prev) => prev.filter((c) => c.id !== deleteCitationId));
-    } catch (err: any) {
-      toast.error('Failed to delete citation: ' + err.message);
-    }
-  };
 
   const matchesFilters = (c: LegalCitation) => {
     const q = searchQuery.toLowerCase();
@@ -296,29 +195,6 @@ export default function LegalCitationsPage() {
     return ordered;
   }, [filteredCitations, subjects]);
 
-  const visibleCitations = groupedCitations.flatMap((g) => g.citations);
-  const activeIndex = activeCitation ? visibleCitations.findIndex((c) => c.id === activeCitation.id) : -1;
-  const canGoPrev = activeIndex > 0;
-  const canGoNext = activeIndex >= 0 && activeIndex < visibleCitations.length - 1;
-
-  const goToAdjacent = (dir: 1 | -1) => {
-    if (activeIndex === -1) return;
-    const next = visibleCitations[activeIndex + dir];
-    if (!next) return;
-    keepExpandedRef.current = true;
-    setActiveCitation(next);
-    syncCitationIdParam(next.id);
-  };
-
-  const handleExpandedTouchStart = (e: React.TouchEvent<HTMLDivElement>) => { touchStartXRef.current = e.touches[0]?.clientX ?? null; };
-  const handleExpandedTouchEnd = (e: React.TouchEvent<HTMLDivElement>) => {
-    const startX = touchStartXRef.current; touchStartXRef.current = null;
-    if (startX == null) return;
-    const deltaX = (e.changedTouches[0]?.clientX ?? startX) - startX;
-    if (Math.abs(deltaX) < 60) return;
-    goToAdjacent(deltaX < 0 ? 1 : -1);
-  };
-
   useEffect(() => {
     if (citationFocus) {
       if (handledCitationFocusRef.current === citationFocus) return;
@@ -339,10 +215,11 @@ export default function LegalCitationsPage() {
     setActiveCitation((prev) => (prev && filteredCitations.some((c) => c.id === prev.id) ? prev : filteredCitations[0]));
   }, [citations, searchQuery, typeFilter, selectedSubject, citationFocus, loading]);
 
-  const handleExport = (cit: LegalCitation) => {
+  const handleExport = (cit: DigestCitation) => {
     setExporting(true);
     try {
-      const res = exportCitationAsMarkdown(cit, cit.subjects?.subject_name, []);
+      const caseName = cit.case_digests?.case_title;
+      const res = exportCitationAsMarkdown(cit as unknown as LegalCitation, cit.subjects?.subject_name, caseName ? [caseName] : []);
       if (res.success) toast.success(res.message); else toast.error(res.message);
     } finally { setExporting(false); }
   };
@@ -353,7 +230,7 @@ export default function LegalCitationsPage() {
     if (expanded) { setExpanded(false); window.setTimeout(doPrint, 150); } else { doPrint(); }
   };
 
-  const handleCopyReference = async (cit: LegalCitation) => {
+  const handleCopyReference = async (cit: DigestCitation) => {
     try { await navigator.clipboard.writeText(formatCitationReference(cit)); toast.success('Citation copied'); }
     catch { toast.error('Copy failed'); }
   };
@@ -364,7 +241,7 @@ export default function LegalCitationsPage() {
 
 
 
-  const openExpanded = (cit: LegalCitation) => {
+  const openExpanded = (cit: DigestCitation) => {
     if (activeCitation?.id !== cit.id) keepExpandedRef.current = true;
     setActiveCitation(cit);
     setExpanded(true);
@@ -378,17 +255,13 @@ export default function LegalCitationsPage() {
       <div className="print:hidden flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between border-b border-border pb-4">
         <div className="space-y-1 min-w-0">
           <h1 className="text-2xl sm:text-3xl font-serif font-bold tracking-tight text-foreground">Legal Citation Organizer</h1>
-          <p className="text-sm text-muted-foreground max-w-3xl">Build a personal repository of statutory provisions, constitutional doctrines, and jurisprudence with automated reference formatting.</p>
+          <p className="text-sm text-muted-foreground max-w-3xl">Authorities and statutory bases pulled from your Case Digest entries (I. Legal Authorities &amp; Statutory Basis). Edit them in the source case digest.</p>
           <p className="text-[11px] text-muted-foreground/80">{citations.length} citation{citations.length === 1 ? '' : 's'} cataloged{filteredCitations.length !== citations.length ? ` • ${filteredCitations.length} shown` : ''}</p>
         </div>
         <div className="flex items-center gap-2 flex-wrap shrink-0">
           <Button variant="outline" onClick={() => setReferenceListOpen(true)}>
             <FileText className="h-4 w-4 mr-1.5" />
             Format Reference List
-          </Button>
-          <Button onClick={handleOpenCreate}>
-            <Plus className="h-4 w-4 mr-1.5" />
-            Record Authority
           </Button>
         </div>
       </div>
@@ -435,7 +308,7 @@ export default function LegalCitationsPage() {
             {loading ? (
               <div className="space-y-3">{[1,2,3].map((n) => <Card key={n} className="animate-pulse h-28 bg-muted/30" />)}</div>
             ) : filteredCitations.length === 0 ? (
-              <EmptyState iconType="citations" title="No legal citations cataloged" description={searchQuery || typeFilter !== 'all' || selectedSubject !== 'all' ? 'No authorities matched your filters.' : 'Catalog statutory provisions, constitutional doctrines, and jurisprudence for legal reference.'} actionLabel="Add Legal Authority" onAction={handleOpenCreate} />
+              <EmptyState iconType="citations" title="No legal authorities found" description={searchQuery || typeFilter !== 'all' || selectedSubject !== 'all' ? 'No authorities matched your filters.' : 'Add authorities in a Case Digest (I. Legal Authorities & Statutory Basis) to see them here.'} />
             ) : (
               groupedCitations.map((group) => (
                 <div key={group.key} className="space-y-2">
@@ -493,8 +366,7 @@ export default function LegalCitationsPage() {
                       </Button>
                       <Button variant="outline" size="sm" onClick={() => handleExport(activeCitation)} disabled={exporting} className="text-xs h-8" title="Download citation as Markdown"><Download className="h-3.5 w-3.5 mr-1 text-accent" />Download .md</Button>
                       <Button variant="outline" size="sm" onClick={handlePrint} className="text-xs h-8" title="Print citation"><Printer className="h-3.5 w-3.5 mr-1" />Print</Button>
-                      <Button variant="ghost" size="icon" onClick={() => handleOpenEdit(activeCitation)} className="h-8 w-8 text-muted-foreground hover:text-foreground" title="Edit citation"><Edit2 className="h-4 w-4" /></Button>
-                      <Button variant="ghost" size="icon" onClick={() => setDeleteCitationId(activeCitation.id)} className="h-8 w-8 text-muted-foreground hover:text-destructive" title="Delete citation"><Trash2 className="h-4 w-4" /></Button>
+                      {activeCitation.case_digest_id && <Button variant="outline" size="sm" asChild className="text-xs h-8"><Link to={`/digests/${activeCitation.case_digest_id}`}><ExternalLink className="h-3.5 w-3.5 mr-1" />Open Digest</Link></Button>}
                     </div>
                   </div>
                 </CardHeader>
@@ -504,6 +376,12 @@ export default function LegalCitationsPage() {
                       <p className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground mb-1">Provision / Citation</p>
                       <p className="font-mono text-sm text-foreground">{activeCitation.provision || activeCitation.citation}</p>
                       {activeCitation.provision && activeCitation.citation && <p className="font-mono text-xs text-muted-foreground mt-1">{activeCitation.citation}</p>}
+                    </div>
+                  )}
+                  {activeCitation.case_digests?.case_title && (
+                    <div>
+                      <p className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground mb-1">Source Case Digest</p>
+                      <p className="text-sm">{activeCitation.case_digests.case_title}{activeCitation.case_digests.gr_number ? ` (${activeCitation.case_digests.gr_number})` : ''}</p>
                     </div>
                   )}
                   <div>
@@ -537,7 +415,7 @@ export default function LegalCitationsPage() {
           {loading ? (
             <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">{[1,2,3,4,5,6].map((n) => <Card key={n} className="animate-pulse h-52 bg-muted/30" />)}</div>
           ) : filteredCitations.length === 0 ? (
-            <EmptyState iconType="citations" title="No legal citations cataloged" description={searchQuery || typeFilter !== 'all' || selectedSubject !== 'all' ? 'No authorities matched your filters.' : 'Catalog statutory provisions, constitutional doctrines, and jurisprudence for legal reference.'} actionLabel="Add Legal Authority" onAction={handleOpenCreate} />
+            <EmptyState iconType="citations" title="No legal authorities found" description={searchQuery || typeFilter !== 'all' || selectedSubject !== 'all' ? 'No authorities matched your filters.' : 'Add authorities in a Case Digest (I. Legal Authorities & Statutory Basis) to see them here.'} />
           ) : (
             groupedCitations.map((group) => (
               <section key={group.key} className="space-y-3">
@@ -597,108 +475,12 @@ export default function LegalCitationsPage() {
         </Card>
       )}
 
-      <Dialog open={modalOpen} onOpenChange={setModalOpen}>
-        <DialogContent className="max-w-[calc(100%-2rem)] md:max-w-lg">
-          <DialogHeader>
-            <DialogTitle className="font-serif text-xl">{editingCitation ? 'Edit Legal Citation' : 'Add Legal Citation'}</DialogTitle>
-            <DialogDescription className="text-xs">Record a legal citation with its authority, reference, and syllabus relevance.</DialogDescription>
-          </DialogHeader>
-          <form onSubmit={handleSave} className="space-y-4 py-2">
-            <div className="space-y-2">
-              <Label htmlFor="authTitle">Title / Statute Name *</Label>
-              <Input id="authTitle" value={authorityTitle} onChange={(e) => setAuthorityTitle(e.target.value)} placeholder="e.g. Civil Code of the Philippines" required />
-            </div>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <div className="space-y-2">
-                <Label>Authority Classification</Label>
-                <Select value={authorityType} onValueChange={setAuthorityType}>
-                  <SelectTrigger><SelectValue /></SelectTrigger>
-                  <SelectContent>{AUTHORITY_TYPES.map((t) => (<SelectItem key={t.value} value={t.value}>{t.label}</SelectItem>))}</SelectContent>
-                </Select>
-              </div>
-              <div className="space-y-2">
-                <Label htmlFor="citationText">Citation / Section</Label>
-                <Input id="citationText" value={citationText} onChange={(e) => setCitationText(e.target.value)} placeholder="e.g. Art. 1156 / G.R. No. 123456" />
-              </div>
-            </div>
-            <div className="space-y-2">
-              <Label htmlFor="citNotes">Notes / Syllabus Relevance</Label>
-              <RichTextEditor
-                value={notes}
-                onChange={setNotes}
-                placeholder="How this citation relates to the syllabus or key points to remember..."
-                editorClassName="[&_.ql-editor]:min-h-[120px]"
-              />
-            </div>
-            <div className="space-y-2">
-              <Label htmlFor="provision">Relevant Provision Text</Label>
-              <Textarea id="provision" value={provision} onChange={(e) => setProvision(e.target.value)} placeholder="Enter the relevant provision text..." rows={4} className="resize-none" />
-            </div>
-            <DialogFooter className="pt-4 border-t border-border">
-              <Button type="button" variant="outline" onClick={() => setModalOpen(false)}>Cancel</Button>
-              <Button type="submit" disabled={saving}>{saving ? 'Saving...' : editingCitation ? 'Update Citation' : 'Save Citation'}</Button>
-            </DialogFooter>
-          </form>
-        </DialogContent>
-      </Dialog>
-
-      <Dialog open={expanded && !!activeCitation} onOpenChange={setExpanded}>
-        <DialogContent ref={expandedContentRef} onTouchStart={handleExpandedTouchStart} onTouchEnd={handleExpandedTouchEnd} className="max-w-[calc(100%-2rem)] md:max-w-6xl w-[95vw] max-h-[90vh] overflow-y-auto">
-          <DialogHeader>
-              <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2">
-              <div className="flex items-center gap-2 flex-wrap">
-                {activeCitation && <Badge variant="outline" className="text-[10px] font-mono">{typeLabel(activeCitation.authority_type)}</Badge>}
-                {activeCitation?.subjects && <Badge variant="outline" className="font-mono text-xs min-w-0 max-w-full whitespace-normal break-words shrink-0">{activeCitation.subjects.subject_name}</Badge>}
-
-              </div>
-              <div className="ml-auto flex flex-wrap items-center justify-end gap-1.5 pr-6 print:hidden">
-                <Button type="button" variant="outline" size="sm" onClick={() => goToAdjacent(-1)} disabled={!canGoPrev} className="text-xs h-8 px-2" title="Previous citation" aria-label="Previous citation"><ChevronLeft className="h-3.5 w-3.5" /></Button>
-                <span className="text-[10px] font-mono text-muted-foreground tabular-nums">{activeIndex >= 0 ? `${activeIndex + 1}/${visibleCitations.length}` : ''}</span>
-                <Button type="button" variant="outline" size="sm" onClick={() => goToAdjacent(1)} disabled={!canGoNext} className="text-xs h-8 px-2" title="Next citation" aria-label="Next citation"><ChevronRight className="h-3.5 w-3.5" /></Button>
-                <Button type="button" variant="outline" size="sm" onClick={() => activeCitation && handleExport(activeCitation)} disabled={exporting} className="text-xs h-8" title="Download citation"><Download className="h-3.5 w-3.5 mr-1 text-accent" />Download</Button>
-                <Button type="button" variant="outline" size="sm" onClick={handlePrint} className="text-xs h-8" title="Print citation"><Printer className="h-3.5 w-3.5 mr-1" />Print</Button>
-                <Button type="button" variant="ghost" size="icon" onClick={() => { if (activeCitation) { setExpanded(false); handleOpenEdit(activeCitation); } }} className="h-8 w-8 text-muted-foreground hover:text-foreground" title="Edit citation"><Edit2 className="h-4 w-4" /></Button>
-                <Button type="button" variant="ghost" size="icon" onClick={() => { if (activeCitation) { setExpanded(false); setDeleteCitationId(activeCitation.id); } }} className="h-8 w-8 text-muted-foreground hover:text-destructive" title="Delete citation"><Trash2 className="h-4 w-4" /></Button>
-                <Button type="button" variant="ghost" size="sm" onClick={() => setExpanded(false)} className="text-xs h-8" aria-label="Collapse fullscreen view" title="Collapse screen size"><Minimize2 className="h-3.5 w-3.5 mr-1" />Collapse</Button>
-              </div>
-              <div className="w-full min-w-0 space-y-1">
-                <DialogTitle className="min-w-0 break-words font-serif text-2xl tracking-tight">{activeCitation?.authority_title}</DialogTitle>
-                <DialogDescription className="text-xs font-mono">
-                  {activeCitation ? typeLabel(activeCitation.authority_type) : ''}{activeCitation?.gr_number ? ` • ${activeCitation.gr_number}` : ''}{activeCitation?.decision_date ? ` • ${new Date(activeCitation.decision_date).toLocaleDateString()}` : ''}
-                  {visibleCitations.length > 1 && <span className="block text-[10px] text-muted-foreground/70 mt-0.5">Swipe left or right, or use the arrows, to move between citations</span>}
-                </DialogDescription>
-              </div>
-            </div>
-          </DialogHeader>
-          {activeCitation && (
-            <div className="space-y-4">
-              {(activeCitation.provision || activeCitation.citation) && (
-                <div><p className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground mb-1">Provision / Citation</p><p className="font-mono text-sm">{activeCitation.provision || activeCitation.citation}</p>{activeCitation.provision && activeCitation.citation && <p className="font-mono text-xs text-muted-foreground mt-1">{activeCitation.citation}</p>}</div>
-              )}
-              <div>
-                <div className="flex items-center justify-between gap-2 mb-1"><p className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">Formatted Reference</p><Button variant="ghost" size="sm" className="h-6 px-2 text-[10px]" onClick={() => handleCopyReference(activeCitation)}><Copy className="h-3 w-3 mr-1" />Copy</Button></div>
-                <p className="text-sm leading-relaxed">{formatCitationReference(activeCitation)}</p>
-              </div>
-              {!isRichTextEmpty(activeCitation.notes) && (
-                <div>
-                  <p className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground mb-1">Notes / Doctrine</p>
-                  <div className="ql-snow">
-                    <div className="digest-rich-content ql-editor !p-0 text-sm leading-relaxed" dangerouslySetInnerHTML={{ __html: normalizeRichText(activeCitation.notes) }} />
-                  </div>
-                </div>
-              )}
-
-              {safeHref(activeCitation.source_url) && <a href={safeHref(activeCitation.source_url)} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 text-xs text-accent hover:underline">Official Source <ExternalLink className="h-3 w-3" /></a>}
-            </div>
-          )}
-        </DialogContent>
-      </Dialog>
 
       <Dialog open={referenceListOpen} onOpenChange={setReferenceListOpen}>
         <DialogContent className="max-w-[calc(100%-2rem)] md:max-w-2xl">
           <DialogHeader>
             <DialogTitle className="font-serif text-xl">Formatted Reference List</DialogTitle>
-            <DialogDescription className="text-xs">Algorithmic legal bibliography compiled from your recorded authorities according to Philippine citation conventions.</DialogDescription>
+            <DialogDescription className="text-xs">References compiled from case digest authorities (I. Legal Authorities &amp; Statutory Basis).</DialogDescription>
           </DialogHeader>
           <div className="space-y-4 py-2">
             <Textarea readOnly value={generatedReferenceList || 'No citations recorded to format.'} rows={12} className="font-mono text-xs bg-muted/30 leading-relaxed" />
@@ -710,21 +492,7 @@ export default function LegalCitationsPage() {
             </div>
           </div>
         </DialogContent>
-      </Dialog>
-
-      <AlertDialog open={!!deleteCitationId} onOpenChange={(open) => !open && setDeleteCitationId(null)}>
-        <AlertDialogContent className="max-w-[calc(100%-2rem)] md:max-w-lg">
-          <AlertDialogHeader>
-            <AlertDialogTitle className="font-serif">Delete Legal Citation?</AlertDialogTitle>
-            <AlertDialogDescription className="text-sm">Are you sure you want to remove this legal authority from your organizer?</AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel>Cancel</AlertDialogCancel>
-            <AlertDialogAction onClick={handleDelete} className="bg-destructive text-destructive-foreground">Delete</AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
-    </div>
+      </Dialog>    </div>
   );
 }
 
