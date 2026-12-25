@@ -1,4 +1,6 @@
 import {
+  ChevronLeft,
+  ChevronRight,
   Copy,
   Download,
   ExternalLink,
@@ -241,6 +243,19 @@ export default function LegalCitationsPage() {
 
 
 
+
+  const visibleCitations = groupedCitations.flatMap((g) => g.citations);
+  const activeIndex = activeCitation ? visibleCitations.findIndex((c) => c.id === activeCitation.id) : -1;
+  const canGoPrev = activeIndex > 0;
+  const canGoNext = activeIndex >= 0 && activeIndex < visibleCitations.length - 1;
+  const goToAdjacent = (dir: 1 | -1) => {
+    if (activeIndex === -1) return;
+    const next = visibleCitations[activeIndex + dir];
+    if (!next) return;
+    keepExpandedRef.current = true;
+    setActiveCitation(next);
+    syncCitationIdParam(next.id);
+  };
   const openExpanded = (cit: DigestCitation) => {
     if (activeCitation?.id !== cit.id) keepExpandedRef.current = true;
     setActiveCitation(cit);
@@ -249,6 +264,7 @@ export default function LegalCitationsPage() {
     if (s !== selectedSubject) setSelectedSubject(s);
     syncCitationIdParam(cit.id);
   };
+  
 
   return (
     <div className="space-y-6 max-w-7xl mx-auto pb-12 print:p-0 print:m-0 print:w-full">
@@ -256,7 +272,7 @@ export default function LegalCitationsPage() {
         <div className="space-y-1 min-w-0">
           <h1 className="text-2xl sm:text-3xl font-serif font-bold tracking-tight text-foreground">Legal Citation Organizer</h1>
           <p className="text-sm text-muted-foreground max-w-3xl">Authorities and statutory bases pulled from your Case Digest entries (I. Legal Authorities &amp; Statutory Basis). Edit them in the source case digest.</p>
-          <p className="text-[11px] text-muted-foreground/80">{citations.length} citation{citations.length === 1 ? '' : 's'} cataloged{filteredCitations.length !== citations.length ? ` • ${filteredCitations.length} shown` : ''}</p>
+          <p className="text-[11px] text-muted-foreground/80">{citations.length} citation{citations.length === 1 ? '' : 's'} cataloged{filteredCitations.length !== citations.length ? ` · ${filteredCitations.length} shown` : ''}</p>
         </div>
         <div className="flex items-center gap-2 flex-wrap shrink-0">
           <Button variant="outline" onClick={() => setReferenceListOpen(true)}>
@@ -319,7 +335,7 @@ export default function LegalCitationsPage() {
                   {group.citations.map((cit) => {
                     const isSelected = activeCitation?.id === cit.id;
                     return (
-                      <Card key={cit.id} className={`transition-all border-border hover:shadow-xs cursor-pointer ${isSelected ? 'ring-2 ring-primary border-primary bg-card' : 'bg-card/70 hover:bg-card'}`} onClick={() => { setActiveCitation(cit); const s = cit.subject_id || 'all'; if (s !== selectedSubject) setSelectedSubject(s); syncCitationIdParam(cit.id); }}>
+                      <Card key={cit.id} role="button" tabIndex={0} aria-label={`Open citation ${cit.authority_title}`} className={`transition-all border-border hover:shadow-xs cursor-pointer ${isSelected ? 'ring-2 ring-primary border-primary bg-card' : 'bg-card/70 hover:bg-card'}`} onClick={() => openExpanded(cit)} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openExpanded(cit); } }}>
                         <CardHeader className="py-3 px-4">
                           <div className="space-y-1.5 min-w-0">
                             <div className="flex items-center gap-1.5 flex-wrap">
@@ -328,7 +344,7 @@ export default function LegalCitationsPage() {
                             <CardTitle className="font-serif text-base leading-snug line-clamp-2">{cit.authority_title}</CardTitle>
                             {(cit.provision || cit.citation || cit.gr_number) && (
                               <p className="text-[11px] text-muted-foreground line-clamp-1 font-mono">
-                                {cit.provision || cit.citation}{(cit.provision || cit.citation) && cit.gr_number ? ' · ' : ''}{cit.gr_number || ''}
+                                {cit.provision || cit.citation}{(cit.provision || cit.citation) && cit.gr_number ? ' Â· ' : ''}{cit.gr_number || ''}
                               </p>
                             )}
                           </div>
@@ -461,7 +477,7 @@ export default function LegalCitationsPage() {
           <CardHeader className="pb-4 border-b border-black">
             {activeCitation.subjects && <Badge variant="outline" className="font-mono text-xs w-fit print:border-black print:text-black">{activeCitation.subjects.subject_name}</Badge>}
             <CardTitle className="font-serif text-2xl tracking-tight print:text-black">{activeCitation.authority_title}</CardTitle>
-            <div className="text-xs font-mono text-black/70">{typeLabel(activeCitation.authority_type)}{activeCitation.gr_number ? ` • ${activeCitation.gr_number}` : ''}</div>
+            <div className="text-xs font-mono text-black/70">{typeLabel(activeCitation.authority_type)}{activeCitation.gr_number ? ` â€¢ ${activeCitation.gr_number}` : ''}</div>
           </CardHeader>
           <CardContent className="pt-4 space-y-3">
             {(activeCitation.provision || activeCitation.citation) && <p className="text-sm font-mono"><span className="font-semibold font-sans">Provision:</span> {activeCitation.provision || activeCitation.citation}</p>}
@@ -491,6 +507,56 @@ export default function LegalCitationsPage() {
               </Button>
             </div>
           </div>
+        </DialogContent>
+      </Dialog>
+      <Dialog open={expanded && !!activeCitation} onOpenChange={setExpanded}>
+        <DialogContent className="max-w-[calc(100%-2rem)] md:max-w-6xl w-[95vw] max-h-[90vh] overflow-y-auto">
+          <DialogHeader>
+            <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2">
+              <div className="flex items-center gap-2 flex-wrap">
+                {activeCitation && <Badge variant="outline" className="text-[10px] font-mono">{typeLabel(activeCitation.authority_type)}</Badge>}
+                {activeCitation?.subjects && <Badge variant="outline" className="font-mono text-xs min-w-0 max-w-full whitespace-normal break-words shrink-0">{activeCitation.subjects.subject_name}</Badge>}
+              </div>
+              <div className="ml-auto flex flex-wrap items-center justify-end gap-1.5 pr-6 print:hidden">
+                <Button type="button" variant="outline" size="sm" onClick={() => goToAdjacent(-1)} disabled={!canGoPrev} className="text-xs h-8 px-2" title="Previous citation" aria-label="Previous citation"><ChevronLeft className="h-3.5 w-3.5" /></Button>
+                <span className="text-[10px] font-mono text-muted-foreground tabular-nums">{activeIndex >= 0 ? `${activeIndex + 1}/${visibleCitations.length}` : ''}</span>
+                <Button type="button" variant="outline" size="sm" onClick={() => goToAdjacent(1)} disabled={!canGoNext} className="text-xs h-8 px-2" title="Next citation" aria-label="Next citation"><ChevronRight className="h-3.5 w-3.5" /></Button>
+                <Button type="button" variant="outline" size="sm" onClick={() => activeCitation && handleExport(activeCitation)} disabled={exporting} className="text-xs h-8" title="Download citation"><Download className="h-3.5 w-3.5 mr-1 text-accent" />Download</Button>
+                <Button type="button" variant="outline" size="sm" onClick={handlePrint} className="text-xs h-8" title="Print citation"><Printer className="h-3.5 w-3.5 mr-1" />Print</Button>
+                {activeCitation?.case_digest_id && <Button type="button" variant="outline" size="sm" asChild className="text-xs h-8"><Link to={`/digests/${activeCitation.case_digest_id}`}><ExternalLink className="h-3.5 w-3.5 mr-1" />Open Digest</Link></Button>}
+                <Button type="button" variant="ghost" size="sm" onClick={() => setExpanded(false)} className="text-xs h-8" aria-label="Collapse fullscreen view" title="Collapse screen size"><Minimize2 className="h-3.5 w-3.5 mr-1" />Collapse</Button>
+              </div>
+              <div className="w-full min-w-0 space-y-1">
+                <DialogTitle className="min-w-0 break-words font-serif text-2xl tracking-tight">{activeCitation?.authority_title}</DialogTitle>
+                <DialogDescription className="text-xs font-mono">
+                  {activeCitation ? typeLabel(activeCitation.authority_type) : ''}{activeCitation?.gr_number ? ` · ${activeCitation.gr_number}` : ''}{activeCitation?.decision_date ? ` · ${new Date(activeCitation.decision_date).toLocaleDateString()}` : ''}
+                </DialogDescription>
+              </div>
+            </div>
+          </DialogHeader>
+          {activeCitation && (
+            <div className="space-y-4">
+              {(activeCitation.provision || activeCitation.citation) && (
+                <div><p className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground mb-1">Provision / Citation</p><p className="font-mono text-sm">{activeCitation.provision || activeCitation.citation}</p>{activeCitation.provision && activeCitation.citation && <p className="font-mono text-xs text-muted-foreground mt-1">{activeCitation.citation}</p>}</div>
+              )}
+              {activeCitation.case_digests?.case_title && (
+                <div><p className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground mb-1">Source Case Digest</p><p className="text-sm">{activeCitation.case_digests.case_title}{activeCitation.case_digests.gr_number ? ` (${activeCitation.case_digests.gr_number})` : ''}</p></div>
+              )}
+              <div>
+                <div className="flex items-center justify-between gap-2 mb-1"><p className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">Formatted Reference</p><Button variant="ghost" size="sm" className="h-6 px-2 text-[10px]" onClick={() => handleCopyReference(activeCitation)}><Copy className="h-3 w-3 mr-1" />Copy</Button></div>
+                <p className="text-sm leading-relaxed">{formatCitationReference(activeCitation)}</p>
+              </div>
+              {!isRichTextEmpty(activeCitation.notes) && (
+                <div>
+                  <p className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground mb-1">Notes / Doctrine</p>
+                  <div className="ql-snow">
+                    <div className="digest-rich-content ql-editor !p-0 text-sm leading-relaxed" dangerouslySetInnerHTML={{ __html: normalizeRichText(activeCitation.notes) }} />
+                  </div>
+                </div>
+              )}
+              {safeHref(activeCitation.source_url) && <a href={safeHref(activeCitation.source_url)} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 text-xs text-accent hover:underline">Official Source <ExternalLink className="h-3 w-3" /></a>}
+            </div>
+          )}
         </DialogContent>
       </Dialog>    </div>
   );
