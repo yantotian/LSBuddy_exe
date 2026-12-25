@@ -28,11 +28,13 @@ import { useAuth } from '@/contexts/AuthContext';
 import { supabase } from '@/db/client';
 import type {
   AuthorityType,
+  LegalCitation,
   Subject,
   TemplateType,
 } from '@/types/database';
+import { ensureCanonicalLegalCitation } from '@/utils/legalCitationSync';
 import { exportCaseDigestToPDF, sanitizeFileName, triggerBrowserPrint } from '@/utils/pdfExport';
-import { isRichTextEmpty, normalizeRichText } from '@/utils/richText';
+import { isRichTextEmpty, normalizeRichText, richTextToPlainText } from '@/utils/richText';
 import { isSafeUrl } from '@/utils/safeUrl';
 
 export default function CaseDigestEditorPage() {
@@ -50,6 +52,7 @@ export default function CaseDigestEditorPage() {
 
   // Subjects for dropdown
   const [subjects, setSubjects] = useState<Subject[]>([]);
+  const [legalCitations, setLegalCitations] = useState<LegalCitation[]>([]);
 
   // Core Digest State
   const [caseTitle, setCaseTitle] = useState('');
@@ -90,6 +93,7 @@ export default function CaseDigestEditorPage() {
       relevant_provision: string;
       notes: string;
       sort_order: number;
+      legal_citation_id?: string | null;
     }>
   >([]);
 
@@ -106,15 +110,20 @@ export default function CaseDigestEditorPage() {
   const [isDirty, setIsDirty] = useState(false);
   const pdfInputRef = useRef<HTMLInputElement | null>(null);
 
-  // Load user subjects
+  // Load user subjects and legal citations (for authority linking)
   useEffect(() => {
     if (!user) return;
-    supabase
-      .from('subjects')
-      .select('*')
-      .eq('user_id', user.id)
-      .order('subject_name')
-      .then(({ data }) => setSubjects(data || []));
+    Promise.all([
+      supabase.from('subjects').select('*').eq('user_id', user.id).order('subject_name'),
+      supabase
+        .from('legal_citations')
+        .select('*, subjects(subject_name, course_code, color_tag)')
+        .eq('user_id', user.id)
+        .order('authority_title', { ascending: true }),
+    ]).then(([subjectsRes, citationsRes]) => {
+      setSubjects(subjectsRes.data || []);
+      setLegalCitations((citationsRes.data || []) as LegalCitation[]);
+    });
   }, [user]);
 
   // Prefill from a navigation state payload (e.g. launched from Legal Knowledge Search)
@@ -308,6 +317,30 @@ export default function CaseDigestEditorPage() {
     setAuthorities((prev) => {
       const next = [...prev];
       (next[index] as any)[field] = value;
+      if (field !== 'legal_citation_id') {
+        // Manual edits detach from a linked citation to avoid silent overwrites on next sync.
+        (next[index] as any).legal_citation_id = null;
+      }
+      return next;
+    });
+    setIsDirty(true);
+  };
+
+  const handleLinkAuthorityCitation = (index: number, citationId: string) => {
+    if (!citationId || citationId === '__none__') return;
+    const cit = legalCitations.find((c) => c.id === citationId);
+    if (!cit) return;
+    setAuthorities((prev) => {
+      const next = [...prev];
+      next[index] = {
+        ...next[index],
+        authority_title: cit.authority_title || '',
+        authority_type: (cit.authority_type as AuthorityType) || 'statute',
+        citation: cit.citation || '',
+        relevant_provision: normalizeRichText(cit.provision || ''),
+        notes: richTextToPlainText(cit.notes || ''),
+        legal_citation_id: cit.id,
+      };
       return next;
     });
     setIsDirty(true);
@@ -418,11 +451,11 @@ export default function CaseDigestEditorPage() {
           if (insIssuesErr) throw insIssuesErr;
         }
 
-        // Upsert authorities
+        // Upsert authorities (and sync to Legal Citations module)
         const { error: delAuthErr } = await supabase.from('case_digest_authorities').delete().eq('case_digest_id', savedDigestId);
         if (delAuthErr) throw delAuthErr;
 
-        const validAuthInput = authorities
+        const validAuthBase = authorities
           .filter((a) => (a.authority_title ?? '').trim())
           .map((a, idx) => {
             const relevantProvision = normalizeRichText(a.relevant_provision);
@@ -434,12 +467,41 @@ export default function CaseDigestEditorPage() {
               relevant_provision: isRichTextEmpty(relevantProvision) ? null : relevantProvision,
               notes: (a.notes ?? '').trim() || null,
               sort_order: idx + 1,
+              legal_citation_id: a.legal_citation_id || null,
             };
           });
 
+        const validAuthInput = [] as Array<typeof validAuthBase[number] & { legal_citation_id?: string | null }>;
+        for (const a of validAuthBase) {
+          let legal_citation_id = a.legal_citation_id || null;
+          try {
+            const canonical = await ensureCanonicalLegalCitation(supabase, user.id, {
+              authority_type: a.authority_type,
+              authority_title: a.authority_title,
+              citation: a.citation,
+              relevant_provision: a.relevant_provision,
+              notes: a.notes,
+              subject_id: digestPayload.subject_id,
+            });
+            if (canonical?.id) legal_citation_id = canonical.id;
+          } catch {
+            // Non-blocking: keep digest authority saved even if citation sync fails (e.g. migration not applied)
+          }
+          validAuthInput.push({ ...a, legal_citation_id });
+        }
+
         if (validAuthInput.length > 0) {
           const { error: insAuthErr } = await supabase.from('case_digest_authorities').insert(validAuthInput);
-          if (insAuthErr) throw insAuthErr;
+          if (insAuthErr) {
+            const msg = String(insAuthErr.message || '').toLowerCase();
+            if (msg.includes('legal_citation_id')) {
+              const fallback = validAuthInput.map(({ legal_citation_id: _lc, ...rest }) => rest);
+              const { error: retryErr } = await supabase.from('case_digest_authorities').insert(fallback);
+              if (retryErr) throw retryErr;
+            } else {
+              throw insAuthErr;
+            }
+          }
         }
       }
 
@@ -1302,6 +1364,26 @@ export default function CaseDigestEditorPage() {
                       >
                         <Trash2 className="h-3.5 w-3.5" />
                       </Button>
+                    </div>
+
+                    <div className="space-y-1">
+                      <Label className="text-xs">Link from Legal Citations (Batiquin I.)</Label>
+                      <Select value={auth.legal_citation_id || '__none__'} onValueChange={(val) => handleLinkAuthorityCitation(index, val)}>
+                        <SelectTrigger>
+                          <SelectValue placeholder="Select a saved legal citation..." />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="__none__">-- Manual entry --</SelectItem>
+                          {legalCitations
+                            .filter((c) => !subjectId || subjectId === 'none' || !c.subject_id || c.subject_id === subjectId)
+                            .map((c) => (
+                              <SelectItem key={c.id} value={c.id}>
+                                {(c.authority_title || 'Untitled').slice(0, 70)}{c.citation ? ` — ${c.citation}` : ''}
+                              </SelectItem>
+                            ))}
+                        </SelectContent>
+                      </Select>
+                      <p className="text-[10px] text-muted-foreground">Selecting a citation auto-fills the fields below in the Batiquin format and keeps them synced to the Legal Citations module.</p>
                     </div>
 
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">

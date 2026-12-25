@@ -34,7 +34,7 @@ import { fetchSubjects, supabase } from '@/db/client';
 import type { LegalCitation, Subject } from '@/types/database';
 import { exportCitationAsMarkdown, formatCitationReference } from '@/utils/legalCitationExport';
 import { buildCitationKey } from '@/utils/legalCitationSync';
-import { isSafeUrl, safeHref } from '@/utils/safeUrl';
+import { safeHref } from '@/utils/safeUrl';
 import { isRichTextEmpty, normalizeRichText, richTextToPlainText } from '@/utils/richText';
 
 type ViewMode = 'list' | 'grid';
@@ -88,12 +88,8 @@ export default function LegalCitationsPage() {
   const [editingCitation, setEditingCitation] = useState<LegalCitation | null>(null);
   const [authorityTitle, setAuthorityTitle] = useState('');
   const [authorityType, setAuthorityType] = useState('statute');
-  const [subjectId, setSubjectId] = useState('');
   const [citationText, setCitationText] = useState('');
-  const [grNumber, setGrNumber] = useState('');
-  const [decisionDate, setDecisionDate] = useState('');
   const [provision, setProvision] = useState('');
-  const [sourceUrl, setSourceUrl] = useState('');
   const [notes, setNotes] = useState('');
   const [saving, setSaving] = useState(false);
   const [referenceListOpen, setReferenceListOpen] = useState(false);
@@ -150,12 +146,8 @@ export default function LegalCitationsPage() {
     setEditingCitation(null);
     setAuthorityTitle('');
     setAuthorityType('statute');
-    setSubjectId(selectedSubject !== 'all' ? selectedSubject : '');
     setCitationText('');
-    setGrNumber('');
-    setDecisionDate('');
     setProvision('');
-    setSourceUrl('');
     setNotes('');
     setModalOpen(true);
   };
@@ -164,32 +156,27 @@ export default function LegalCitationsPage() {
     setEditingCitation(cit);
     setAuthorityTitle(cit.authority_title);
     setAuthorityType(cit.authority_type);
-    setSubjectId(cit.subject_id || '');
     setCitationText(cit.citation || '');
-    setGrNumber(cit.gr_number || '');
-    setDecisionDate(cit.decision_date || '');
     setProvision(cit.provision || '');
-    setSourceUrl(cit.source_url || '');
     setNotes(normalizeRichText(cit.notes || ''));
     setModalOpen(true);
   };
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!authorityTitle.trim()) { toast.error('Authority title is required'); return; }
-    if (sourceUrl.trim() && !isSafeUrl(sourceUrl)) { toast.error('Source URL must start with http:// or https://'); return; }
+    if (!authorityTitle.trim()) { toast.error('Title / Statute Name is required'); return; }
     if (!user) return;
     setSaving(true);
     try {
       const input = {
         authority_title: authorityTitle.trim(),
         authority_type: authorityType,
-        subject_id: subjectId === 'none' ? null : (subjectId || null),
+        subject_id: editingCitation ? (editingCitation.subject_id || null) : (selectedSubject !== 'all' ? selectedSubject : null),
         citation: citationText.trim() || null,
-        gr_number: grNumber.trim() || null,
-        decision_date: decisionDate || null,
+        gr_number: editingCitation?.gr_number || null,
+        decision_date: editingCitation?.decision_date || null,
         provision: provision.trim() || null,
-        source_url: sourceUrl.trim() || null,
+        source_url: editingCitation?.source_url || null,
         notes: isRichTextEmpty(notes) ? null : notes,
       };
 
@@ -613,65 +600,39 @@ export default function LegalCitationsPage() {
       <Dialog open={modalOpen} onOpenChange={setModalOpen}>
         <DialogContent className="max-w-[calc(100%-2rem)] md:max-w-lg">
           <DialogHeader>
-            <DialogTitle className="font-serif text-xl">{editingCitation ? 'Edit Legal Authority' : 'Add Legal Citation'}</DialogTitle>
-            <DialogDescription className="text-xs">Record statutes, constitutional provisions, or jurisprudence for legal reference.</DialogDescription>
+            <DialogTitle className="font-serif text-xl">{editingCitation ? 'Edit Legal Citation' : 'Add Legal Citation'}</DialogTitle>
+            <DialogDescription className="text-xs">Record a legal citation with its authority, reference, and syllabus relevance.</DialogDescription>
           </DialogHeader>
           <form onSubmit={handleSave} className="space-y-4 py-2">
             <div className="space-y-2">
-              <Label htmlFor="authTitle">Authority Name / Title *</Label>
-              <Input id="authTitle" value={authorityTitle} onChange={(e) => setAuthorityTitle(e.target.value)} placeholder="e.g. 1987 Philippine Constitution / Civil Code of the Philippines" required />
+              <Label htmlFor="authTitle">Title / Statute Name *</Label>
+              <Input id="authTitle" value={authorityTitle} onChange={(e) => setAuthorityTitle(e.target.value)} placeholder="e.g. Civil Code of the Philippines" required />
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div className="space-y-2">
-                <Label>Classification</Label>
+                <Label>Authority Classification</Label>
                 <Select value={authorityType} onValueChange={setAuthorityType}>
                   <SelectTrigger><SelectValue /></SelectTrigger>
                   <SelectContent>{AUTHORITY_TYPES.map((t) => (<SelectItem key={t.value} value={t.value}>{t.label}</SelectItem>))}</SelectContent>
                 </Select>
               </div>
               <div className="space-y-2">
-                <Label>Linked Subject</Label>
-                <Select value={subjectId} onValueChange={setSubjectId}>
-                  <SelectTrigger><SelectValue placeholder="Choose subject" /></SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="none">-- General --</SelectItem>
-                    {subjects.map((s) => (<SelectItem key={s.id} value={s.id}>{s.subject_name}</SelectItem>))}
-                  </SelectContent>
-                </Select>
-              </div>
-            </div>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <div className="space-y-2">
-                <Label htmlFor="provision">Article / Section / Provision</Label>
-                <Input id="provision" value={provision} onChange={(e) => setProvision(e.target.value)} placeholder="e.g. Article II, Section 16" />
-              </div>
-              <div className="space-y-2">
-                <Label htmlFor="citationText">Formal Citation / Identifier</Label>
-                <Input id="citationText" value={citationText} onChange={(e) => setCitationText(e.target.value)} placeholder="e.g. Const. (1987), art. II, § 16" />
-              </div>
-            </div>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <div className="space-y-2">
-                <Label htmlFor="grNumber">G.R. / Case Number</Label>
-                <Input id="grNumber" value={grNumber} onChange={(e) => setGrNumber(e.target.value)} placeholder="G.R. No. 000000" />
-              </div>
-              <div className="space-y-2">
-                <Label htmlFor="decisionDate">Decision Date</Label>
-                <Input id="decisionDate" type="date" value={decisionDate} onChange={(e) => setDecisionDate(e.target.value)} />
+                <Label htmlFor="citationText">Citation / Section</Label>
+                <Input id="citationText" value={citationText} onChange={(e) => setCitationText(e.target.value)} placeholder="e.g. Art. 1156 / G.R. No. 123456" />
               </div>
             </div>
             <div className="space-y-2">
-              <Label htmlFor="sourceUrl">Source URL</Label>
-              <Input id="sourceUrl" type="url" value={sourceUrl} onChange={(e) => setSourceUrl(e.target.value)} placeholder="https://elibrary.judiciary.gov.ph/..." />
-            </div>
-            <div className="space-y-2">
-              <Label htmlFor="citNotes">Notes / Elements / Doctrine</Label>
+              <Label htmlFor="citNotes">Notes / Syllabus Relevance</Label>
               <RichTextEditor
                 value={notes}
                 onChange={setNotes}
-                placeholder="Key doctrine, elements, or recitation significance..."
-                editorClassName="[&_.ql-editor]:min-h-[140px]"
+                placeholder="How this citation relates to the syllabus or key points to remember..."
+                editorClassName="[&_.ql-editor]:min-h-[120px]"
               />
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="provision">Relevant Provision Text</Label>
+              <Textarea id="provision" value={provision} onChange={(e) => setProvision(e.target.value)} placeholder="Enter the relevant provision text..." rows={4} className="resize-none" />
             </div>
             <DialogFooter className="pt-4 border-t border-border">
               <Button type="button" variant="outline" onClick={() => setModalOpen(false)}>Cancel</Button>
