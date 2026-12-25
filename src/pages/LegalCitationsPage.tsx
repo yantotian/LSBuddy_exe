@@ -344,7 +344,7 @@ export default function LegalCitationsPage() {
                             <CardTitle className="font-serif text-base leading-snug line-clamp-2">{cit.authority_title}</CardTitle>
                             {(cit.provision || cit.citation || cit.gr_number) && (
                               <p className="text-[11px] text-muted-foreground line-clamp-1 font-mono">
-                                {cit.provision || cit.citation}{(cit.provision || cit.citation) && cit.gr_number ? ' Â· ' : ''}{cit.gr_number || ''}
+                                {richTextToPlainText(cit.provision || cit.citation || '')}{(cit.provision || cit.citation) && cit.gr_number ? ' · ' : ''}{cit.gr_number || ''}
                               </p>
                             )}
                           </div>
@@ -373,7 +373,7 @@ export default function LegalCitationsPage() {
                       <div className="text-xs font-mono text-muted-foreground print:text-black/70 flex flex-wrap items-center gap-x-3 gap-y-0.5">
                         {activeCitation.gr_number && <span>{activeCitation.gr_number}</span>}
                         {activeCitation.decision_date && <span>{new Date(activeCitation.decision_date).toLocaleDateString()}</span>}
-                        {activeCitation.citation && !activeCitation.provision && <span className="truncate max-w-full">{activeCitation.citation}</span>}
+                        {activeCitation.citation && !activeCitation.provision && <span className="truncate max-w-full">{richTextToPlainText(activeCitation.citation)}</span>}
                       </div>
                     </div>
                     <div className="flex items-center gap-1 shrink-0 print:hidden">
@@ -390,8 +390,8 @@ export default function LegalCitationsPage() {
                   {(activeCitation.provision || activeCitation.citation) && (
                     <div>
                       <p className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground mb-1">Provision / Citation</p>
-                      <p className="font-mono text-sm text-foreground">{activeCitation.provision || activeCitation.citation}</p>
-                      {activeCitation.provision && activeCitation.citation && <p className="font-mono text-xs text-muted-foreground mt-1">{activeCitation.citation}</p>}
+                      <p className="font-mono text-sm text-foreground">{richTextToPlainText(activeCitation.provision || activeCitation.citation || '')}</p>
+                      {activeCitation.provision && activeCitation.citation && <p className="font-mono text-xs text-muted-foreground mt-1">{richTextToPlainText(activeCitation.citation)}</p>}
                     </div>
                   )}
                   {activeCitation.case_digests?.case_title && (
@@ -453,7 +453,7 @@ export default function LegalCitationsPage() {
                               <CardTitle className="font-serif text-base leading-snug line-clamp-2 break-words min-w-0">{cit.authority_title}</CardTitle>
                             </div>
                           </div>
-                          {(cit.provision || cit.citation) && <CardDescription className="font-mono text-[11px] line-clamp-1 mt-1">{cit.provision || cit.citation}</CardDescription>}
+                          {(cit.provision || cit.citation) && <CardDescription className="font-mono text-[11px] line-clamp-1 mt-1">{richTextToPlainText(cit.provision || cit.citation || '')}</CardDescription>}
                         </CardHeader>
                         <CardContent className="flex-1 pt-0 pb-3 text-xs text-muted-foreground space-y-2">
                           {!isRichTextEmpty(cit.notes) ? <p className="line-clamp-3 leading-relaxed">{richTextToPlainText(cit.notes)}</p> : <p className="italic text-muted-foreground/70">No notes yet.</p>}
@@ -480,7 +480,7 @@ export default function LegalCitationsPage() {
             <div className="text-xs font-mono text-black/70">{typeLabel(activeCitation.authority_type)}{activeCitation.gr_number ? ` â€¢ ${activeCitation.gr_number}` : ''}</div>
           </CardHeader>
           <CardContent className="pt-4 space-y-3">
-            {(activeCitation.provision || activeCitation.citation) && <p className="text-sm font-mono"><span className="font-semibold font-sans">Provision:</span> {activeCitation.provision || activeCitation.citation}</p>}
+            {(activeCitation.provision || activeCitation.citation) && <p className="text-sm font-mono"><span className="font-semibold font-sans">Provision:</span> {richTextToPlainText(activeCitation.provision || activeCitation.citation || '')}</p>}
             <p className="text-sm"><span className="font-semibold">Reference:</span> {formatCitationReference(activeCitation)}</p>
             {!isRichTextEmpty(activeCitation.notes) && (
               <div className="ql-snow">
@@ -537,7 +537,7 @@ export default function LegalCitationsPage() {
           {activeCitation && (
             <div className="space-y-4">
               {(activeCitation.provision || activeCitation.citation) && (
-                <div><p className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground mb-1">Provision / Citation</p><p className="font-mono text-sm">{activeCitation.provision || activeCitation.citation}</p>{activeCitation.provision && activeCitation.citation && <p className="font-mono text-xs text-muted-foreground mt-1">{activeCitation.citation}</p>}</div>
+                <div><p className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground mb-1">Provision / Citation</p><p className="font-mono text-sm">{richTextToPlainText(activeCitation.provision || activeCitation.citation || '')}</p>{activeCitation.provision && activeCitation.citation && <p className="font-mono text-xs text-muted-foreground mt-1">{richTextToPlainText(activeCitation.citation)}</p>}</div>
               )}
               {activeCitation.case_digests?.case_title && (
                 <div><p className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground mb-1">Source Case Digest</p><p className="text-sm">{activeCitation.case_digests.case_title}{activeCitation.case_digests.gr_number ? ` (${activeCitation.case_digests.gr_number})` : ''}</p></div>
