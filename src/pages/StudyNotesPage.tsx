@@ -50,13 +50,9 @@ function readNoteViewMode(): NoteViewMode {
 const noteContentHtml = (value: string | null | undefined) => {
   const raw = value ?? '';
   if (!/<[a-z][\s\S]*>/i.test(raw)) {
-    return raw
-      .replace(/&/g, '&amp;')
-      .replace(/</g, '&lt;')
-      .replace(/>/g, '&gt;')
-      .replace(/\n/g, '<br />');
+    return normalizeRichText(raw);
   }
-  return raw;
+  return sanitizeRichText(raw);
 };
 
 interface NoteContentProps {

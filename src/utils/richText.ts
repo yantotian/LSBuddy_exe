@@ -45,6 +45,64 @@ export function richTextToPlainText(html: string | null | undefined): string {
   return text.replace(/&(nbsp|lt|gt|quot|amp|#39);/g, (m) => entities[m] ?? m).trim();
 }
 
+const DANGEROUS_TAGS = new Set([
+  'script', 'style', 'iframe', 'object', 'embed', 'link', 'meta', 'base', 'form', 'noscript', 'template',
+]);
+
+function isUnsafeUrl(value: string): boolean {
+  const normalized = value.trim().replace(/[\u0000-\u001f\u007f\s]+/g, '').toLowerCase();
+  return (
+    normalized.startsWith('javascript:') ||
+    normalized.startsWith('vbscript:') ||
+    normalized.startsWith('data:text/html')
+  );
+}
+
+export function sanitizeRichText(html: string | null | undefined): string {
+  const raw = String(html ?? '');
+  if (!raw) return '';
+
+  if (typeof DOMParser === 'undefined' || typeof document === 'undefined') {
+    let s = raw.replace(/<\s*(script|style|iframe|object|embed|link|meta|base|form|noscript|template)[^>]*>[\s\S]*?<\s*\/\s*\1\s*>/gi, '');
+    s = s.replace(/<\s*(script|style|iframe|object|embed|link|meta|base|form|noscript|template)\b[^>]*\/?>/gi, '');
+    let prev = '';
+    while (prev !== s) {
+      prev = s;
+      s = s.replace(/\son\w+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, '');
+    }
+    s = s.replace(/\s(href|src|action|formaction|xlink:href)\s*=\s*(")\s*(?:javascript|vbscript):[^"]*"/gi, ' $1=$2#$2');
+    s = s.replace(/\s(href|src|action|formaction|xlink:href)\s*=\s*(')\s*(?:javascript|vbscript):[^']*'/gi, " $1=$2#$2");
+    s = s.replace(/\s(href|src|action|formaction|xlink:href)\s*=\s*(?:javascript|vbscript):[^\s>]*/gi, ' $1="#"');
+    return s;
+  }
+
+  const doc = new DOMParser().parseFromString(`<div>${raw}</div>`, 'text/html');
+  const container = doc.body.firstElementChild;
+  if (!container) return '';
+
+  const elements = Array.from(container.querySelectorAll('*'));
+  for (const el of elements) {
+    const tag = el.tagName.toLowerCase();
+    if (DANGEROUS_TAGS.has(tag)) {
+      el.remove();
+      continue;
+    }
+    for (const attr of Array.from(el.attributes)) {
+      const name = attr.name.toLowerCase();
+      const value = attr.value;
+      if (name.startsWith('on') || name === 'srcdoc') {
+        el.removeAttribute(attr.name);
+        continue;
+      }
+      if ((name === 'href' || name === 'src' || name === 'action' || name === 'formaction' || name === 'xlink:href') && isUnsafeUrl(value)) {
+        el.removeAttribute(attr.name);
+      }
+    }
+  }
+
+  return container.innerHTML;
+}
+
 export function normalizeRichText(html: string | null | undefined): string {
   const raw = (html ?? '').trim();
   if (!raw) return '';
@@ -56,7 +114,7 @@ export function normalizeRichText(html: string | null | undefined): string {
       .replace(/\n/g, '<br />');
     return `<p>${escaped}</p>`;
   }
-  return raw;
+  return sanitizeRichText(raw);
 }
 
 export function stripRichTextFormatting(html: string | null | undefined): string {

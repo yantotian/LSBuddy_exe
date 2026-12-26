@@ -32,7 +32,7 @@ import type { Flashcard, FlashcardConfidence, Subject } from '@/types/database';
 import { legalFieldsStorageKey, loadLegalFields } from '@/utils/legalFields';
 import { exportDigestToPDF, sanitizeFileName } from '@/utils/pdfExport';
 import { RichTextEditor } from '@/components/common/RichTextEditor';
-import { isRichTextEmpty, normalizeRichText, richTextToPlainText } from '@/utils/richText';
+import { isRichTextEmpty, normalizeRichText, richTextToPlainText, sanitizeRichText } from '@/utils/richText';
 
 const PHILIPPINE_CODAL_BOOKS = [
   { id: 'civil_code', name: 'Civil Code of the Philippines (R.A. 386)', category: 'Civil Law' },
@@ -353,7 +353,7 @@ export default function FlashcardsPage() {
   const richDisplay = (s: string) => {
     const raw = (s || '').trim();
     if (!raw) return '';
-    return /<[a-z][\s\S]*>/i.test(raw) ? raw : normalizeRichText(raw);
+    return /<[a-z][\s\S]*>/i.test(raw) ? sanitizeRichText(raw) : normalizeRichText(raw);
   };
   const plain = (s: string) => richTextToPlainText(s || '');
 
