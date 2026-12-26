@@ -225,9 +225,13 @@ function parseInline(node: Node, style: InlineStyle, link?: string): InlineRun[]
 }
 
 function sanitizeRichHtml(html: string): string {
-  let s = html.replace(/<\s*(script|style|iframe|object|embed|link|meta|base|form|noscript)[^>]*>[\s\S]*?<\s*\/\s*\1\s*>/gi, '');
-  s = s.replace(/<\s*(script|style|iframe|object|embed|link|meta|base|form|noscript)\b[^>]*\/?>/gi, '');
+  let s = html;
   let prev: string;
+  do {
+    prev = s;
+    s = s.replace(/<\s*(script|style|iframe|object|embed|link|meta|base|form|noscript)[^>]*>[\s\S]*?<\s*\/\s*\1\s*>/gi, '');
+    s = s.replace(/<\s*(script|style|iframe|object|embed|link|meta|base|form|noscript)\b[^>]*\/?>/gi, '');
+  } while (s !== prev);
   do {
     prev = s;
     s = s.replace(/\son\w+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, '');
